@@ -318,7 +318,7 @@ function render() {
           <tr class="row" data-code="${esc(x.code)}">
             <td><b>${esc(x.name)}</b><div class="muted">${esc(x.phone)}</div></td>
             <td class="mono">${esc(x.code)}</td>
-            <td><span class="pill s-${x.status}">${STATUS[x.status]}</span>${x.claim ? ' <span class="pill s-expire">💰 a payé ?</span>' : ''}${x.errorsCount ? ' <span class="pill s-bloque">⚠ ' + x.errorsCount + '</span>' : ''}</td>
+            <td><span class="pill s-${x.status}">${STATUS[x.status]}</span>${x.status === 'invite' && x.paidUntil ? ' <span class="pill s-paye">Payé</span>' : ''}${x.claim ? ' <span class="pill s-expire">💰 a payé ?</span>' : ''}${x.errorsCount ? ' <span class="pill s-bloque">⚠ ' + x.errorsCount + '</span>' : ''}</td>
             <td class="hide-sm">${fmtDate(x.expiry)}</td>
             <td class="hide-sm">${ago(x.lastSeen)}</td>
             <td class="hide-sm">${x.sends7}</td>
@@ -404,6 +404,28 @@ function inviteMessage(x) {
   return `Bonjour ${x.name},\n\nVoici Ravito, votre rapport du soir automatique.\n\n1. Ouvrez ce lien dans Chrome et installez l'application :\nhttps://github.com/essanchristian-maker/Ravito/releases/latest/download/Ravito.apk\n\n2. Au démarrage, entrez votre code personnel : ${x.code}\n\nEssai gratuit de ${x.trialDays || state.config.trialDays} jours. Ce code ne fonctionne que sur un seul téléphone.\nPrévoyez au moins 1 Go de mémoire libre.`;
 }
 
+/** Fenêtre de confirmation après un paiement enregistré. */
+function paidDone(x, data) {
+  const c = state.clients.find((k) => k.code === x.code) || x;
+  const until = fmtDate(c.expiry);
+  const dur = data.months === 12 ? '1 an' : `${data.months} mois`;
+  const active = c.status !== 'invite';
+  const msg = `Bonjour ${x.name},\n\nNous avons bien reçu votre paiement de ${money(data.amount)} pour ${dur} d'abonnement Ravito. Merci !\n\nVotre accès est valable jusqu'au ${until}.` +
+    (active ? `\nOuvrez Ravito avec Internet : l'appli se met à jour toute seule.` : `\nInstallez l'appli puis entrez votre code : ${x.code}\nhttps://github.com/essanchristian-maker/Ravito/releases/latest/download/Ravito.apk`);
+  modal(`<div style="text-align:center">
+      <div style="width:56px;height:56px;border-radius:50%;background:var(--green-soft);color:var(--green);font-size:30px;display:grid;place-items:center;margin:0 auto 10px">✓</div>
+      <h2 style="margin:0 0 6px">Paiement enregistré</h2>
+      <p style="margin:0 0 4px"><b>${money(data.amount)}</b> · ${dur}</p>
+      <p class="muted" style="margin:0 0 14px">${esc(x.name)} · accès jusqu'au <b>${until}</b></p>
+      <p class="muted" style="margin:0 0 16px">${active ? "Son appli se débloque dès qu'elle se connecte à Internet." : "Ce client n'a pas encore activé l'appli : il sera directement en abonnement payé dès qu'il entrera son code."}</p>
+    </div>
+    <div class="actions" style="justify-content:center">
+      <a class="btn" style="text-decoration:none" target="_blank" href="${esc(waLink(x.phone, msg))}">Envoyer le reçu sur WhatsApp</a>
+      <button class="btn ghost" id="pd-ok">Fermer</button>
+    </div>`);
+  $('#pd-ok').onclick = closeModal;
+}
+
 function waLink(phone, text) {
   let p = String(phone || '').replace(/\D/g, '');
   if (p.length === 10) p = '225' + p;
@@ -465,7 +487,7 @@ function renderDetail() {
       <div style="flex:1"><h2>${esc(x.name)}</h2><div class="muted">${esc(x.phone)} · <span class="mono">${esc(x.code)}</span></div></div>
       <button class="btn ghost" id="d-close">Fermer</button>
     </div>
-    <div style="margin-top:12px"><span class="pill s-${x.status}">${STATUS[x.status]}</span></div>
+    <div style="margin-top:12px"><span class="pill s-${x.status}">${STATUS[x.status]}</span>${x.status === 'invite' && x.paidUntil ? ` <span class="pill s-paye">Payé jusqu'au ${fmtDate(x.paidUntil)}</span>` : ''}</div>
 
     <div class="sec">Abonnement</div>
     <div class="card">
@@ -540,13 +562,17 @@ function renderDetail() {
     ${x.pinReset ? `<div class="card" style="margin-top:10px"><div class="muted">Code de réinitialisation du PIN, valable jusqu'au ${fmtDateTime(x.pinReset.exp)} :</div><div class="mono" style="font-size:22px;letter-spacing:3px;margin:6px 0">${esc(x.pinReset.code)}</div></div>` : ''}`;
 
   $('#d-close').onclick = closeDetail;
-  const refresh = async () => { await openDetail(x.code); load(); };
+  const refresh = async () => { await load(); await openDetail(x.code); };
   const act = async (action, data, msg) => {
     try { await api(action, { code: x.code, ...data }); toast(msg); await refresh(); } catch (e) { toast('Erreur : ' + e.message); }
   };
   // Actions sensibles : mot de passe demandé à chaque fois.
   const secure = async (action, data, title, detail, msg) => {
-    try { const j = await sensitive(action, { code: x.code, ...data }, title, detail); if (j) { toast(msg); await refresh(); } return j; }
+    try {
+      const j = await sensitive(action, { code: x.code, ...data }, title, detail);
+      if (j) { await refresh(); if (action === 'pay') paidDone(x, data); else toast(msg); }
+      return j;
+    }
     catch (e) { toast('Erreur : ' + e.message); return null; }
   };
   let months = 1;
