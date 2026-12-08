@@ -11,3 +11,6 @@
 *.jks
 *.keystore
 keystore.properties
+
+# Journaux du compilateur Kotlin
+.kotlin/
