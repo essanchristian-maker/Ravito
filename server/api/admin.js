@@ -30,7 +30,7 @@ import { addMonths, body, DEFAULT_CONFIG, expiry, loadConfig, makeCode, normaliz
 
 const DAY = 86_400_000;
 
-const SENSITIVE = new Set(['pay', 'block', 'transfer', 'delete', 'pin_reset', 'config', 'set_password', 'trial']);
+const SENSITIVE = new Set(['pay', 'unlimited', 'block', 'transfer', 'delete', 'pin_reset', 'config', 'set_password', 'trial']);
 
 /** Ralentit les essais de mot de passe (anti-devinette). */
 const slow = () => new Promise((r) => setTimeout(r, 700));
@@ -58,6 +58,7 @@ function summary(client, st, cfg) {
     trialEnd: client.trialEnd || null,
     trialDays: client.trialDays,
     blocked: !!client.blocked,
+    unlimited: !!client.unlimited,
     flags: client.flags || {},
     device: client.device || null,
     hasDevice: !!client.deviceId,
@@ -234,6 +235,9 @@ export default async function handler(req, res) {
       if (client.paidUntil) client.paidUntil += days * DAY;
       else if (client.trialEnd) client.trialEnd = Math.max(now, client.trialEnd) + days * DAY;
       else client.trialDays = (client.trialDays || cfg.trialDays) + days;
+    } else if (action === 'unlimited') {
+      client.unlimited = !!b.on;
+      client.claim = null;
     } else if (action === 'claim_dismiss') {
       client.claim = null;
     } else if (action === 'pin_reset') {

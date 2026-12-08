@@ -45,6 +45,7 @@
   .muted { color: var(--ink-soft); font-size: 13px; }
   .pill { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
   .s-paye { background: var(--green-soft); color: var(--green); }
+  .s-illimite { background: #EEE7FD; color: #6B3FD4; }
   .s-essai { background: var(--blue-soft); color: var(--blue); }
   .s-expire { background: var(--amber-soft); color: var(--amber); }
   .s-bloque { background: var(--red-soft); color: var(--red); }
@@ -145,7 +146,7 @@ const ago = (ms) => {
   if (h < 24) return `il y a ${h} h`;
   return `il y a ${Math.round(h / 24)} j`;
 };
-const STATUS = { paye: 'Payé', essai: 'Essai', expire: 'Expiré', bloque: 'Bloqué', invite: 'Pas encore activé' };
+const STATUS = { illimite: 'Illimité', paye: 'Payé', essai: 'Essai', expire: 'Expiré', bloque: 'Bloqué', invite: 'Pas encore activé' };
 const FLAGS = [
   ['test_sms', 'Tester un SMS'],
   ['manual_add', 'Ajout manuel d\'un envoi'],
@@ -300,7 +301,7 @@ function render() {
     <div class="kpis">
       <div class="card kpi"><div class="l">Clients</div><div class="v">${c.length}</div></div>
       <div class="card kpi"><div class="l">En essai</div><div class="v">${count('essai')}</div></div>
-      <div class="card kpi"><div class="l">Payés</div><div class="v">${count('paye')}</div></div>
+      <div class="card kpi"><div class="l">Payés</div><div class="v">${count('paye') + count('illimite')}</div></div>
       <div class="card kpi"><div class="l">Expirés</div><div class="v">${count('expire')}</div></div>
       <div class="card kpi"><div class="l">Encaissé ce mois</div><div class="v">${money(revenue)}</div></div>
       <div class="card kpi"><div class="l">Paiements à vérifier</div><div class="v" style="color:${c.some((x) => x.claim) ? 'var(--amber)' : 'inherit'}">${c.filter((x) => x.claim).length}</div></div>
@@ -318,7 +319,7 @@ function render() {
           <tr class="row" data-code="${esc(x.code)}">
             <td><b>${esc(x.name)}</b><div class="muted">${esc(x.phone)}</div></td>
             <td class="mono">${esc(x.code)}</td>
-            <td><span class="pill s-${x.status}">${STATUS[x.status]}</span>${x.status === 'invite' && x.paidUntil ? ' <span class="pill s-paye">Payé</span>' : ''}${x.claim ? ' <span class="pill s-expire">💰 a payé ?</span>' : ''}${x.errorsCount ? ' <span class="pill s-bloque">⚠ ' + x.errorsCount + '</span>' : ''}</td>
+            <td><span class="pill s-${x.status}">${STATUS[x.status]}</span>${x.status === 'invite' && x.unlimited ? ' <span class="pill s-illimite">Illimité</span>' : x.status === 'invite' && x.paidUntil ? ' <span class="pill s-paye">Payé</span>' : ''}${x.claim ? ' <span class="pill s-expire">💰 a payé ?</span>' : ''}${x.errorsCount ? ' <span class="pill s-bloque">⚠ ' + x.errorsCount + '</span>' : ''}</td>
             <td class="hide-sm">${fmtDate(x.expiry)}</td>
             <td class="hide-sm">${ago(x.lastSeen)}</td>
             <td class="hide-sm">${x.sends7}</td>
@@ -487,13 +488,13 @@ function renderDetail() {
       <div style="flex:1"><h2>${esc(x.name)}</h2><div class="muted">${esc(x.phone)} · <span class="mono">${esc(x.code)}</span></div></div>
       <button class="btn ghost" id="d-close">Fermer</button>
     </div>
-    <div style="margin-top:12px"><span class="pill s-${x.status}">${STATUS[x.status]}</span>${x.status === 'invite' && x.paidUntil ? ` <span class="pill s-paye">Payé jusqu'au ${fmtDate(x.paidUntil)}</span>` : ''}</div>
+    <div style="margin-top:12px"><span class="pill s-${x.status}">${STATUS[x.status]}</span>${x.status === 'invite' && x.unlimited ? ' <span class="pill s-illimite">Illimité</span>' : ''}${x.status === 'invite' && x.paidUntil && !x.unlimited ? ` <span class="pill s-paye">Payé jusqu'au ${fmtDate(x.paidUntil)}</span>` : ''}</div>
 
     <div class="sec">Abonnement</div>
     <div class="card">
       <div class="kv"><span>Activé le</span><span>${fmtDate(x.activatedAt)}</span></div>
       <div class="kv"><span>Fin de l'essai</span><span>${x.trialEnd ? fmtDate(x.trialEnd) : (x.trialDays ? x.trialDays + ' jours après activation' : '—')}</span></div>
-      <div class="kv"><span>Payé jusqu'au</span><span>${fmtDate(x.paidUntil)}</span></div>
+      <div class="kv"><span>Payé jusqu'au</span><span>${x.unlimited ? '<b style="color:#6B3FD4">Illimité</b>' : fmtDate(x.paidUntil)}</span></div>
       <div class="kv"><span>Paiements</span><span>${x.payments.length ? x.payments.map((p) => `${fmtDate(p.at)} : ${money(p.amount)} (${p.months || 1} mois)`).join('<br>') : '—'}</span></div>
     </div>
     <div class="sec">Enregistrer un paiement</div>
@@ -505,6 +506,14 @@ function renderDetail() {
       <label class="field"><span>Montant reçu (F CFA)</span><input class="input" id="pay-amount" type="number" value="${state.config.priceFcfa}"></label>
       <p class="muted" id="pay-preview" style="margin:-4px 0 12px"></p>
       <div class="actions"><button class="btn" id="pay-ok">Valider le paiement</button><button class="btn soft" data-act="trial7">Prolonger l'essai de 7 jours</button></div>
+    </div>
+    <div class="sec">Accès illimité (exceptionnel)</div>
+    <div class="card">
+      ${x.unlimited
+        ? `<p style="margin:0 0 12px"><span class="pill s-illimite">Illimité</span> Ce client utilise Ravito sans date de fin ni paiement.</p>
+           <button class="btn ghost" data-act="unlimited-off">Retirer l'accès illimité</button>`
+        : `<p class="muted" style="margin:0 0 12px">Pour un cas particulier : le client n'a plus de date de fin et ne voit plus de demande de paiement. Vous pourrez toujours le bloquer ou retirer l'illimité.</p>
+           <button class="btn soft" data-act="unlimited-on" style="background:#EEE7FD;color:#6B3FD4">Donner l'accès illimité</button>`}
     </div>
 
     <div class="sec">Relancer</div>
@@ -595,6 +604,8 @@ function renderDetail() {
   if ($('#cl-no')) $('#cl-no').onclick = () => act('claim_dismiss', {}, 'Déclaration ignorée');
   document.querySelectorAll('[data-act]').forEach((b) => b.onclick = async () => {
     const a = b.dataset.act;
+    if (a === 'unlimited-on') return secure('unlimited', { on: true }, 'Donner l\'accès illimité', `${x.name} · sans date de fin ni paiement`, 'Accès illimité activé : son appli se met à jour à sa prochaine connexion');
+    if (a === 'unlimited-off') return secure('unlimited', { on: false }, 'Retirer l\'accès illimité', `${x.name} · il revient à ses dates d'essai ou de paiement`, 'Accès illimité retiré');
     if (a === 'trial7') return secure('trial', { days: 7 }, 'Prolonger l\'essai de 7 jours', x.name, 'Essai prolongé de 7 jours');
     if (a === 'block') return secure('block', { blocked: !x.blocked }, x.blocked ? 'Débloquer ce client' : 'Bloquer l\'accès', x.name, x.blocked ? 'Client débloqué' : 'Client bloqué');
     if (a === 'transfer') return secure('transfer', {}, 'Transférer vers un nouveau téléphone', 'L\'ancien téléphone sera bloqué ; le code pourra être entré sur un nouveau téléphone.', 'Code libéré');

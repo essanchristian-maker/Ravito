@@ -34,6 +34,7 @@ export function makeCode(name) {
 
 /** Date de fin de droit : abonnement payé, sinon essai. */
 export function expiry(client) {
+  if (client.unlimited) return null; // accès illimité : pas de date de fin
   return client.paidUntil || client.trialEnd || null;
 }
 
@@ -41,6 +42,7 @@ export function expiry(client) {
 export function statusOf(client, cfg, now = Date.now()) {
   if (client.blocked) return 'bloque';
   if (!client.deviceId && !client.activatedAt) return 'invite';
+  if (client.unlimited) return 'illimite';
   const exp = expiry(client);
   if (!exp) return 'essai';
   if (now > exp + cfg.graceDays * DAY) return 'expire';
@@ -66,7 +68,7 @@ export function signLicense(client, cfg, now = Date.now()) {
     code: client.code,
     dev: client.deviceId,
     name: client.name || '',
-    st: client.blocked ? 'blocked' : client.paidUntil ? 'paid' : 'trial',
+    st: client.blocked ? 'blocked' : (client.unlimited || client.paidUntil) ? 'paid' : 'trial',
     exp: expiry(client) || 0,
     grace: cfg.graceDays * DAY,
     chk: now + cfg.checkDays * DAY,

@@ -237,10 +237,11 @@ fun SettingsScreen(onOpenMerchants: () -> Unit, onOpenTemplate: () -> Unit, onOp
                 SettingRow(
                     "Code ${app.license.code ?: "—"}",
                     l?.let {
-                        (if (it.isTrial) "Essai gratuit jusqu'au " else "Abonnement payé jusqu'au ") + fmt.format(java.util.Date(it.expiresAt)) +
+                        if (it.expiresAt <= 0L && !it.isTrial) "Accès illimité · aucun paiement à prévoir"
+                        else (if (it.isTrial) "Essai gratuit jusqu'au " else "Abonnement payé jusqu'au ") + fmt.format(java.util.Date(it.expiresAt)) +
                             " · ${com.ravito.app.domain.Formats.amount(it.priceFcfa)} / mois · Touchez pour payer (1 mois à 1 an)"
                     } ?: "—",
-                ) { if (l != null) payDialog = true else scope.launch { if (app.checkinNow()) ctx.toast("Abonnement vérifié") else ctx.toast("Pas de connexion Internet") } }
+                ) { if (l != null && l.expiresAt > 0L) payDialog = true else if (l != null) ctx.toast("Accès illimité") else scope.launch { if (app.checkinNow()) ctx.toast("Abonnement vérifié") else ctx.toast("Pas de connexion Internet") } }
                 if (payDialog && l != null) com.ravito.app.ui.license.PaymentDialog(l) { payDialog = false }
                 SettingRow(
                     "Version ${com.ravito.app.BuildConfig.VERSION_NAME}",

@@ -34,7 +34,7 @@ export default async function handler(req, res) {
   if (newProspects.length) parts.push(`${newProspects.length} demande(s) à traiter`);
   if (claims.length) parts.push(`${claims.length} paiement(s) à vérifier`);
   if (endingSoon.length) parts.push(`${endingSoon.length} fin(s) d'essai ou d'abonnement sous 2 jours`);
-  const active = clients.filter((c) => ['essai', 'paye'].includes(statusOf(c, cfg, now))).length;
+  const active = clients.filter((c) => ['essai', 'paye', 'illimite'].includes(statusOf(c, cfg, now))).length;
   await notify(
     '☀️ Bonjour : votre point Ravito',
     `${active} client(s) actif(s). ${parts.length ? parts.join(', ') + '.' : 'Rien d\'urgent aujourd\'hui.'}`,
