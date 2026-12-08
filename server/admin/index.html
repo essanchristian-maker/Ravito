@@ -87,7 +87,44 @@
   .chip.on { background: var(--green); color: #fff; border-color: var(--green); }
   .claim { background: var(--amber-soft); border-radius: 16px; padding: 14px 16px; margin-bottom: 12px; }
   .link { color: var(--green); cursor: pointer; text-decoration: underline; background: none; border: 0; padding: 0; font: inherit; }
-  @media (max-width: 760px) { .hide-sm { display: none; } }
+  .show-sm { display: none; }
+  @media (max-width: 760px) {
+    .hide-sm { display: none; }
+    .show-sm { display: inline; }
+    header h1, .btn { white-space: nowrap; }
+    .toolbar #refresh { flex: 0 0 auto; padding: 8px 14px; }
+    body { font-size: 14px; }
+    .wrap { padding: 12px 12px 40px; }
+    header { gap: 8px; margin-bottom: 12px; }
+    header h1 { font-size: 21px; letter-spacing: -0.4px; }
+    header h1::before { width: 28px; height: 28px; font-size: 16px; border-radius: 9px; }
+    header .btn { padding: 7px 12px; font-size: 13px; }
+    .tabs { order: 3; width: 100%; }
+    .tab { flex: 1; padding: 7px 6px; font-size: 13px; }
+    .btn { padding: 8px 14px; font-size: 14px; }
+    .card { border-radius: 16px; padding: 12px 14px; }
+    .kpis { grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+    .kpi { padding: 10px 10px; }
+    .kpi .l { font-size: 11px; line-height: 1.2; }
+    .kpi .v { font-size: 17px; margin-top: 2px; }
+    .toolbar { gap: 6px; margin-bottom: 10px; }
+    .search { min-width: 100%; padding: 9px 14px; }
+    .toolbar .btn { flex: 1; padding: 8px 8px; font-size: 13px; }
+    table, tbody, tr, td { display: block; width: 100%; }
+    thead { display: none; }
+    tbody tr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 10px 6px; border-top: 1px solid var(--line); }
+    tbody tr:first-child { border-top: 0; }
+    td { width: auto; padding: 0; border: 0; }
+    td:first-child { flex: 1 1 100%; }
+    td .actions { justify-content: flex-start !important; gap: 6px; }
+    td .btn { padding: 6px 11px; font-size: 13px; }
+    .drawer, .modal { padding: 16px; }
+    .drawer h2 { font-size: 20px; }
+    .sec { margin: 16px 4px 6px; }
+    .kv { padding: 7px 0; }
+    .login-hero { padding: 36px 20px 70px; }
+    .login-hero h1 { font-size: 25px; }
+  }
 </style>
 </head>
 <body>
@@ -186,7 +223,9 @@ function renderLogin(err = '') {
       ${err ? `<p style="color:var(--red);margin:0 0 12px">${esc(err)}</p>` : ''}
       <button class="btn" id="go" style="width:100%">Se connecter</button>
       <p style="text-align:center;margin:16px 0 0"><button class="link" id="forgot">Mot de passe oublié ?</button></p>
-    </div></div>
+    </div>
+    ${isInstalled() ? '' : `<button class="btn ghost" id="install-login" style="width:100%;margin-top:14px">📲 Installer l'app sur ce téléphone</button>`}
+    </div>
     <div class="modal-bg" id="modal"><div class="modal" id="modal-body"></div></div>`;
   $('#pw-show').onchange = (e) => { $('#pw').type = e.target.checked ? 'text' : 'password'; $('#pw').focus(); };
   const go = async () => {
@@ -196,6 +235,7 @@ function renderLogin(err = '') {
   };
   $('#go').onclick = go; $('#pw').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
   $('#forgot').onclick = openRecover;
+  if ($('#install-login')) $('#install-login').onclick = installApp;
 }
 
 function openRecover() {
@@ -253,8 +293,8 @@ function render() {
         <button class="tab ${state.tab === 'prospects' ? 'on' : ''}" data-tab="prospects">Demandes${state.prospects.filter((p) => p.status === 'nouveau').length ? ` <span class="pill s-bloque" style="padding:1px 7px">${state.prospects.filter((p) => p.status === 'nouveau').length}</span>` : ''}</button>
         <button class="tab ${state.tab === 'settings' ? 'on' : ''}" data-tab="settings">Réglages</button>
       </div>
-      <button class="btn ghost" id="install" style="display:none">Installer l'app</button>
-      <button class="btn ghost" id="logout">Déconnexion</button>
+      ${isInstalled() ? '' : `<button class="btn ghost" id="install">📲 Installer<span class="hide-sm"> l'app</span></button>`}
+      <button class="btn ghost" id="logout" title="Déconnexion"><span class="hide-sm">Déconnexion</span><span class="show-sm">Quitter</span></button>
     </header>
     ${state.tab === 'clients' ? `
     <div class="kpis">
@@ -268,8 +308,8 @@ function render() {
     <div class="toolbar">
       <input class="search" id="q" placeholder="Rechercher un nom, un numéro, un code" value="${esc(state.q)}">
       <button class="btn ${state.relance ? '' : 'ghost'}" id="relance">À relancer (${toFollow})</button>
-      <button class="btn" id="new">+ Nouveau client</button>
-      <button class="btn ghost" id="refresh">Actualiser</button>
+      <button class="btn" id="new">+ Nouveau<span class="hide-sm"> client</span></button>
+      <button class="btn ghost" id="refresh" title="Actualiser"><span class="hide-sm">Actualiser</span><span class="show-sm">↻</span></button>
     </div>
     <div class="card" style="padding:6px 8px">
       ${rows.length ? `<table>
@@ -291,7 +331,7 @@ function render() {
 
   document.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => { state.tab = b.dataset.tab; render(); });
   $('#logout').onclick = () => { session.clear(); renderLogin(); };
-  if (deferredInstall) { $('#install').style.display = ''; $('#install').onclick = async () => { deferredInstall.prompt(); deferredInstall = null; $('#install').style.display = 'none'; }; }
+  if ($('#install')) $('#install').onclick = installApp;
   if (state.tab === 'clients') {
     $('#q').oninput = (e) => { state.q = e.target.value; const pos = e.target.selectionStart; render(); const i = $('#q'); i.focus(); i.setSelectionRange(pos, pos); };
     $('#new').onclick = openCreate;
@@ -580,17 +620,7 @@ function followUpMessage(x) {
 
 function renderProspects() {
   const list = state.prospects;
-  const shareMsg = `Ravito prépare tout seul votre rapport du soir à partir de vos SMS Orange Money, MTN, Moov et Wave. 14 jours d'essai gratuit. Inscrivez-vous ici : ${SIGNUP_URL}`;
   return `
-  <div class="card" style="margin-bottom:16px">
-    <div style="font-weight:600;margin-bottom:6px">Lien d'inscription à partager</div>
-    <div class="mono" style="margin-bottom:12px">${esc(SIGNUP_URL)}</div>
-    <div class="actions">
-      <button class="btn" id="s-copy">Copier le lien</button>
-      <a class="btn soft" style="text-decoration:none" target="_blank" href="https://wa.me/?text=${encodeURIComponent(shareMsg)}">Partager sur WhatsApp</a>
-      <a class="btn ghost" style="text-decoration:none" target="_blank" href="${esc(SIGNUP_URL)}">Voir la page</a>
-    </div>
-  </div>
   <div class="card" style="padding:6px 8px">
     ${list.length ? `<table>
       <thead><tr><th>Personne</th><th>Contact</th><th class="hide-sm">Ville · activité</th><th class="hide-sm">Reçue</th><th>Suivi</th><th></th></tr></thead>
@@ -615,7 +645,6 @@ function renderProspects() {
 }
 
 function bindProspects() {
-  $('#s-copy').onclick = () => { navigator.clipboard.writeText(SIGNUP_URL); toast('Lien copié'); };
   document.querySelectorAll('[data-convert]').forEach((b) => b.onclick = async () => {
     b.disabled = true;
     try { const j = await api('convert', { id: b.dataset.convert }); showInvite(j.client); load(); }
@@ -633,7 +662,43 @@ function bindProspects() {
 
 // ---------- App installable + notifications
 let deferredInstall = null;
-addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredInstall = e; const b = $('#install'); if (b) { b.style.display = ''; b.onclick = () => { e.prompt(); deferredInstall = null; b.style.display = 'none'; }; } });
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredInstall = e; });
+addEventListener('appinstalled', () => { deferredInstall = null; ['#install', '#install-login'].forEach((id) => { const b = $(id); if (b) b.remove(); }); });
+function isInstalled() { return matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; }
+async function installApp() {
+  if (deferredInstall) {
+    const ev = deferredInstall; deferredInstall = null;
+    ev.prompt();
+    try { await ev.userChoice; } catch {}
+    return;
+  }
+  const ua = navigator.userAgent;
+  const ios = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const inApp = /WhatsApp|FBAN|FBAV|FB_IAB|Instagram|Line\/|; wv\)/i.test(ua);
+  const samsung = /SamsungBrowser/i.test(ua);
+  const link = location.origin + '/admin/';
+  let steps;
+  if (inApp) {
+    steps = `<p>Vous êtes dans le navigateur de WhatsApp (ou d'une autre appli) : il ne permet pas d'installer.</p>
+      <ol><li>Touchez les <b>⋮</b> en haut à droite.</li><li>Choisissez <b>« Ouvrir dans Chrome »</b> (ou « Ouvrir dans le navigateur »).</li><li>Dans Chrome, touchez à nouveau <b>Installer l'app</b>.</li></ol>
+      <p class="muted">Ou copiez ce lien dans Chrome :</p><p class="mono" style="word-break:break-all">${esc(link)}</p>
+      <button class="btn ghost" id="copy-link" style="width:100%">Copier le lien</button>`;
+  } else if (ios) {
+    steps = `<p>Sur iPhone, l'installation se fait depuis <b>Safari</b> :</p>
+      <ol><li>Touchez le bouton <b>Partager</b> (carré avec une flèche ↑) en bas de l'écran.</li><li>Faites défiler et choisissez <b>« Sur l'écran d'accueil »</b>.</li><li>Touchez <b>Ajouter</b>.</li></ol>
+      <p class="muted">Pour recevoir les notifications sur iPhone, ouvrez ensuite Ravito Gestion depuis l'icône de l'écran d'accueil.</p>`;
+  } else if (samsung) {
+    steps = `<ol><li>Touchez le menu <b>≡</b> en bas à droite.</li><li>Choisissez <b>« Ajouter page à »</b> puis <b>« Écran d'accueil »</b>.</li></ol>
+      <p class="muted">Si l'option n'apparaît pas, ouvrez ce lien dans Chrome.</p>`;
+  } else {
+    steps = `<ol><li>Touchez les <b>⋮</b> en haut à droite de Chrome.</li><li>Choisissez <b>« Installer l'application »</b> ou <b>« Ajouter à l'écran d'accueil »</b>.</li><li>Confirmez avec <b>Installer</b>.</li></ol>
+      <p class="muted">L'icône « Ravito Gestion » apparaît alors sur l'écran d'accueil, comme une vraie application.</p>`;
+  }
+  modal(`<h2 style="margin:0 0 10px">Installer Ravito Gestion</h2>${steps}
+    <div class="actions"><button class="btn" id="inst-ok">J'ai compris</button></div>`);
+  $('#inst-ok').onclick = closeModal;
+  if ($('#copy-link')) $('#copy-link').onclick = async () => { try { await navigator.clipboard.writeText(link); $('#copy-link').textContent = 'Lien copié ✓'; } catch { } };
+}
 let swReg = null;
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/admin/sw.js', { scope: '/admin/' }).then((r) => { swReg = r; }).catch(() => {});
