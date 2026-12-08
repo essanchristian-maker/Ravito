@@ -56,39 +56,65 @@ class ReportGeneratorTest {
         )
     }
 
+    /** Format réel du « Point journalier » du commercial (chiffres fictifs). */
     @Test
-    fun troisRubriques() {
+    fun pointJournalier() {
         val txs = listOf(
-            tx(7, 45, 30_000, "0501000001", "Cabine Koffi", op = Operator.MTN).copy(category = Category.CABINE),
+            tx(7, 45, 30_000, "0501000001", op = Operator.MTN).copy(category = Category.CABINE),
+            tx(8, 10, 20_000, "0501000001", op = Operator.MTN).copy(category = Category.CABINE),
             tx(8, 33, 10_000, "0501000003", op = Operator.MTN).copy(category = Category.CABINE),
-            tx(9, 32, 100_000, "0501000002", op = Operator.MTN, balance = 1_110_000).copy(category = Category.AGENT),
+            tx(9, 32, 100_000, "0501000002", op = Operator.MTN).copy(category = Category.AGENT),
+            tx(9, 50, 50_000, "0501000005", op = Operator.MTN).copy(category = Category.AGENT),
             tx(10, 0, 15_000, "0501000004", op = Operator.MTN),
+            // Compense : l'agent renvoie son UV
             tx(12, 10, 200_000, "0501000002", op = Operator.MTN).copy(kind = TxKind.RECEIVED, category = Category.AGENT),
+            // Rechargement du matin par la caisse : ne compte pas
+            tx(6, 30, 1_500_000, "0501000009", op = Operator.MTN).copy(kind = TxKind.RECEIVED, category = Category.CAISSE),
         )
         val expected = listOf(
-            "RAPPORT DU 24/11/2026",
+            "Point journalier du 24/11/2026",
             "",
-            "1. CABINES : 2 envois - 40 000 F",
-            "1. 07:45 - Cabine Koffi (0501000001) - 30 000 F",
-            "2. 08:33 - 0501000003 - 10 000 F",
+            "COMMERCIAL",
             "",
-            "2. AGENTS MOBILE MONEY : 1 envoi - 100 000 F",
-            "1. 09:32 - 0501000002 - 100 000 F",
+            "NOM : EBA",
+            "Prénoms : Junior",
             "",
-            "3. UV REÇUES DES AGENTS : 1 réception - 200 000 F",
-            "1. 12:10 - 0501000002 - 200 000 F",
+            "1)POS",
             "",
-            "À CLASSER : 1 envoi - 15 000 F",
-            "1. 10:00 - 0501000004 - 15 000 F",
+            "Nbre de pos touché: 02",
             "",
-            "TOTAL ENVOYÉ : 4 envois - 155 000 F",
-            "Solde MTN fin de journée : 1 110 000 F",
+            "Total APPRO pos : 60 000",
+            "",
+            "2)AGENTS",
+            "",
+            "Nbre d'agent touché : 02",
+            "Total APPRO agent : 150 000",
+            "",
+            "3)COMPENSE",
+            "",
+            "Nbre de compense: 1",
+            "Appro compense: 200 000",
+            "",
+            "APPRO POS+ AGENT +COMP = 410 000",
+            "",
+            "⚠ À CLASSER dans Ravito avant d'envoyer :",
+            "- 1 envoi (15 000)",
         ).joinToString("\n")
-        val options = ReportGenerator.Options(operators = listOf(Operator.MTN))
+        val options = ReportGenerator.Options(operators = listOf(Operator.MTN), lastName = "EBA", firstNames = "Junior")
         assertEquals(expected, ReportGenerator.generate(date, txs, options, zone))
         val s = ReportGenerator.summarize(txs, options)
         assertEquals(listOf("0501000004"), s.unclassifiedNumbers)
-        assertEquals(200_000L, s.received.total)
+        assertEquals(200_000L, s.received.total) // la caisse n'est pas comptée
+    }
+
+    @Test
+    fun receptionNonClasseeAClasser() {
+        val txs = listOf(tx(6, 30, 1_000_000, "0501000009", op = Operator.MTN).copy(kind = TxKind.RECEIVED))
+        val options = ReportGenerator.Options(operators = listOf(Operator.MTN))
+        val out = ReportGenerator.generate(date, txs, options, zone)
+        assertEquals(true, out.contains("APPRO POS+ AGENT +COMP = 0"))
+        assertEquals(true, out.contains("- 1 réception (1 000 000)"))
+        assertEquals(listOf("0501000009"), ReportGenerator.summarize(txs, options).unclassifiedNumbers)
     }
 
     @Test

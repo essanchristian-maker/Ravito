@@ -25,6 +25,9 @@ data class AppSettings(
     val lockTimeoutSeconds: Int = 60,
     val lastInboxSync: Long = 0L,
     val firstSyncDays: Int = 30,
+    /** Identité affichée dans le « Point journalier ». */
+    val lastName: String = "",
+    val firstNames: String = "",
     /** Date (ms) à laquelle l'utilisateur a coché le consentement ; 0 = pas encore. */
     val consentAt: Long = 0L,
     /** Autoriser captures et partage d'écran (désactivé par défaut : données financières). */
@@ -43,6 +46,8 @@ data class AppSettings(
         includeFeesInTotal = includeFees,
         showBalances = showBalances,
         period = period,
+        lastName = lastName,
+        firstNames = firstNames,
     )
 }
 
@@ -72,7 +77,7 @@ class SettingsStore(context: Context) {
             },
             // L'ancien modèle par défaut (par opérateur) passe au modèle en 3 rubriques.
             template = prefs.getString("template", null)
-                ?.takeIf { it != ReportGenerator.LEGACY_TEMPLATE } ?: d.template,
+                ?.takeIf { it !in ReportGenerator.OLD_DEFAULTS } ?: d.template,
             period = ReportPeriod(prefs.getInt("period_start", 0), prefs.getInt("period_end", 23 * 60 + 59)),
             includeFees = prefs.getBoolean("include_fees", d.includeFees),
             showBalances = prefs.getBoolean("show_balances", d.showBalances),
@@ -82,6 +87,8 @@ class SettingsStore(context: Context) {
             lockTimeoutSeconds = prefs.getInt("lock_timeout", d.lockTimeoutSeconds),
             lastInboxSync = prefs.getLong("last_inbox_sync", 0L),
             firstSyncDays = prefs.getInt("first_sync_days", d.firstSyncDays),
+            lastName = prefs.getString("last_name", "").orEmpty(),
+            firstNames = prefs.getString("first_names", "").orEmpty(),
             consentAt = prefs.getLong("consent_v2_at", 0L),
             allowScreenCapture = prefs.getBoolean("allow_screen_capture", false),
         )
@@ -106,6 +113,8 @@ class SettingsStore(context: Context) {
             putInt("lock_timeout", s.lockTimeoutSeconds)
             putLong("last_inbox_sync", s.lastInboxSync)
             putInt("first_sync_days", s.firstSyncDays)
+            putString("last_name", s.lastName)
+            putString("first_names", s.firstNames)
             putLong("consent_v2_at", s.consentAt)
             putBoolean("allow_screen_capture", s.allowScreenCapture)
         }.apply()

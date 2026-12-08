@@ -229,8 +229,8 @@ fun ReportScreen(onOpenReview: () -> Unit) {
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        "Indiquez une fois pour toutes si c'est une cabine ou un agent Mobile Money. " +
-                            "Les prochains envois vers ce numéro iront directement dans la bonne rubrique.",
+                        "Indiquez une fois pour toutes : POS (cabine), Agent (dépôt / retrait) ou Caisse (non compté). " +
+                            "Les prochaines opérations avec ce numéro iront directement dans la bonne rubrique.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     s.toClassify.forEach { (phone, name) ->
@@ -248,7 +248,7 @@ fun ReportScreen(onOpenReview: () -> Unit) {
                 StatTile("Envoyé", Formats.amount(s.summary.total), Modifier.weight(1f))
                 StatTile("Envois", "${s.summary.count}", Modifier.weight(0.6f))
                 if (s.summary.received.count > 0) {
-                    StatTile("UV reçues", Formats.amount(s.summary.received.total), Modifier.weight(1f))
+                    StatTile("Compense", Formats.amount(s.summary.received.total), Modifier.weight(1f))
                 }
             }
             if (s.summary.failed > 0) {

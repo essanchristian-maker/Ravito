@@ -121,10 +121,11 @@ fun TransactionDetailScreen(id: Long, onBack: () -> Unit, onEdit: (Long) -> Unit
                 KeyValue("Source", tx.source.label + if (tx.edited && tx.source != TxSource.MANUAL) " (corrigé)" else "")
             }
 
-            if (!received && tx.recipientNumber != null) {
-                SectionTitle("Rubrique du rapport", Modifier.padding(start = 0.dp))
+            if (tx.recipientNumber != null) {
+                SectionTitle("Ce numéro est…", Modifier.padding(start = 0.dp))
                 Text(
-                    "S'applique à tous les envois vers ce numéro, passés et futurs.",
+                    if (received) "Agent : compté en COMPENSE. Caisse : pas compté (rechargement du matin, versement). S'applique à ce numéro pour toujours."
+                    else "POS (cabine) ou Agent (dépôt / retrait). Caisse : pas compté. S'applique à ce numéro pour toujours.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

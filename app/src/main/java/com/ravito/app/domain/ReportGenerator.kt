@@ -42,8 +42,38 @@ data class ReportPeriod(val startMinutes: Int = 0, val endMinutes: Int = 23 * 60
 
 object ReportGenerator {
 
-    /** Rapport en 3 rubriques : cabines, agents Mobile Money, UV reçues des agents. */
-    const val DEFAULT_TEMPLATE = """RAPPORT DU {date}
+    /**
+     * « Point journalier » des commerciaux ravitailleurs : POS touchés, agents touchés, compense,
+     * et le total POS + AGENTS + COMPENSE. Les entrées de la caisse ne comptent pas.
+     */
+    const val DEFAULT_TEMPLATE = """Point journalier du {date}
+
+COMMERCIAL
+
+NOM : {nom}
+Prénoms : {prenoms}
+
+1)POS
+
+Nbre de pos touché: {nb_pos}
+
+Total APPRO pos : {total_pos}
+
+2)AGENTS
+
+Nbre d'agent touché : {nb_agents}
+Total APPRO agent : {total_agents}
+
+3)COMPENSE
+
+Nbre de compense: {nb_compense}
+Appro compense: {total_compense}
+
+APPRO POS+ AGENT +COMP = {total_general}
+{a_classer}"""
+
+    /** Ancien modèle en 3 rubriques avec la liste détaillée, toujours disponible. */
+    const val DETAILED_TEMPLATE = """RAPPORT DU {date}
 
 1. {cabines}
 
@@ -54,7 +84,10 @@ object ReportGenerator {
 TOTAL ENVOYÉ : {nb_envois} - {total}
 {soldes}"""
 
-    /** Ancien modèle par défaut (par opérateur) : remplacé automatiquement s'il n'a pas été modifié. */
+    /** Anciens modèles par défaut : remplacés automatiquement s'ils n'ont pas été modifiés. */
+    val OLD_DEFAULTS: Set<String> get() = setOf(LEGACY_TEMPLATE, DETAILED_TEMPLATE)
+
+    /** Ancien modèle par défaut (par opérateur). */
     const val LEGACY_TEMPLATE = """RAPPORT DU {date}
 
 {operateurs}
@@ -70,6 +103,11 @@ TOTAL : {nb_envois} - {total}
         "{date}" to "Date du rapport (24/11/2026)",
         "{jour}" to "Date en toutes lettres (lundi 24 novembre 2026)",
         "{periode}" to "Période couverte (00:00 - 23:59)",
+        "{nom} {prenoms}" to "Votre nom et vos prénoms (Paramètres)",
+        "{nb_pos} {total_pos}" to "POS touchés (numéros différents) et montant envoyé",
+        "{nb_agents} {total_agents}" to "Agents touchés et montant envoyé",
+        "{nb_compense} {total_compense}" to "Compense : agents qui vous ont renvoyé de l'UV, et montant",
+        "{total_general}" to "POS + AGENTS + COMPENSE",
         "{cabines}" to "Rubrique des envois aux cabines, avec la liste",
         "{agents}" to "Rubrique des envois aux agents Mobile Money, avec la liste",
         "{uv_recues}" to "Rubrique des UV reçues des agents, avec la liste",
@@ -96,6 +134,8 @@ TOTAL : {nb_envois} - {total}
         val includeFeesInTotal: Boolean = false,
         val showBalances: Boolean = true,
         val period: ReportPeriod = ReportPeriod(),
+        val lastName: String = "",
+        val firstNames: String = "",
     )
 
     data class Summary(
@@ -117,13 +157,17 @@ TOTAL : {nb_envois} - {total}
 
     private fun ok(tx: ReportTx) = tx.status == TxStatus.SUCCESS && !tx.excluded
 
-    /** Envois qui comptent dans le rapport : réussis, non exclus, hors argent reçu, triés par heure. */
+    /** Envois qui comptent dans le rapport : réussis, non exclus, hors argent reçu et hors caisse, triés par heure. */
     fun counted(txs: List<ReportTx>): List<ReportTx> =
-        txs.filter { ok(it) && it.kind.isSend }.sortedBy { it.timestamp }
+        txs.filter { ok(it) && it.kind.isSend && it.category != Category.CAISSE }.sortedBy { it.timestamp }
 
-    /** Argent reçu qui compte dans le rapport (UV des agents). */
+    /** Argent reçu (toutes provenances). */
     fun receipts(txs: List<ReportTx>): List<ReportTx> =
         txs.filter { ok(it) && it.kind == TxKind.RECEIVED }.sortedBy { it.timestamp }
+
+    /** Compense : UV renvoyée par un numéro classé (agent ou POS), jamais celle de la caisse. */
+    fun compense(txs: List<ReportTx>): List<ReportTx> =
+        receipts(txs).filter { it.category != null && it.category != Category.CAISSE }
 
     fun summarize(txs: List<ReportTx>, options: Options): Summary {
         val inScope = txs.filter { it.operator in options.operators }
@@ -137,19 +181,19 @@ TOTAL : {nb_envois} - {total}
                 .maxByOrNull { it.timestamp }?.balanceAfter
             OperatorSummary(list.size, list.sumOf(::value), fees, lastBalance)
         }
-        val rec = receipts(inScope)
-        val unclassified = sends.filter { it.category == null }
+        val rec = compense(inScope)
+        val unclassified = sends.filter { it.category == null } + receipts(inScope).filter { it.category == null }
         return Summary(
             count = per.values.sumOf { it.count },
             total = per.values.sumOf { it.total },
             fees = per.values.sumOf { it.fees },
-            failed = inScope.count { it.status == TxStatus.FAILED && it.kind.isSend },
+            failed = inScope.count { it.status == TxStatus.FAILED && it.kind.isSend && it.category != Category.CAISSE },
             perOperator = per,
             received = Bucket(rec.size, rec.sumOf { it.amount }),
             perCategory = Category.entries.associateWith { c ->
                 sends.filter { it.category == c }.let { l -> Bucket(l.size, l.sumOf(::value)) }
             },
-            unclassified = Bucket(unclassified.size, unclassified.sumOf(::value)),
+            unclassified = Bucket(unclassified.size, unclassified.sumOf { it.amount }),
             unclassifiedNumbers = unclassified.mapNotNull { it.recipientNumber }.distinct(),
         )
     }
@@ -158,7 +202,7 @@ TOTAL : {nb_envois} - {total}
         val inScope = txs.filter { it.operator in options.operators }
         val summary = summarize(inScope, options)
         val sends = counted(inScope)
-        val rec = receipts(inScope)
+        val rec = compense(inScope)
         val multiOperator = options.operators.size > 1
 
         fun value(tx: ReportTx) = tx.amount + if (options.includeFeesInTotal && tx.kind.isSend) (tx.fee ?: 0L) else 0L
@@ -205,6 +249,16 @@ TOTAL : {nb_envois} - {total}
         val cabines = sends.filter { it.category == Category.CABINE }
         val agents = sends.filter { it.category == Category.AGENT }
         val toClassify = sends.filter { it.category == null }
+        val receiptsToClassify = receipts(inScope).filter { it.category == null }
+        fun distinct(list: List<ReportTx>) = list.map { it.recipientNumber ?: it.recipientName ?: "?${it.timestamp}" }.distinct().size
+        val nb = { n: Long -> Formats.groupThousands(n) }
+        val aClasser = buildString {
+            if (toClassify.isNotEmpty() || receiptsToClassify.isNotEmpty()) {
+                append("\n⚠ À CLASSER dans Ravito avant d'envoyer :")
+                if (toClassify.isNotEmpty()) append("\n- ${Formats.plural(toClassify.size, "envoi")} (${nb(toClassify.sumOf { it.amount })})")
+                if (receiptsToClassify.isNotEmpty()) append("\n- ${Formats.plural(receiptsToClassify.size, "réception")} (${nb(receiptsToClassify.sumOf { it.amount })})")
+            }
+        }
 
         val values = mutableMapOf(
             "date" to date.format(dateFmt),
@@ -213,11 +267,18 @@ TOTAL : {nb_envois} - {total}
             "cabines" to rubric(Category.CABINE.reportLabel, cabines, "envoi", "envois"),
             "agents" to rubric(Category.AGENT.reportLabel, agents, "envoi", "envois"),
             "uv_recues" to rubric("UV REÇUES DES AGENTS", rec, "réception", "réceptions"),
-            "a_classer" to if (toClassify.isEmpty()) "" else "\n" + rubric("À CLASSER", toClassify, "envoi", "envois") + "\n",
+            "a_classer" to aClasser,
+            "nom" to options.lastName.ifBlank { "…" },
+            "prenoms" to options.firstNames.ifBlank { "…" },
+            "nb_pos" to "%02d".format(distinct(cabines)),
+            "total_pos" to nb(cabines.sumOf(::value)),
+            "nb_agents" to "%02d".format(distinct(agents)),
+            "total_agents" to nb(agents.sumOf(::value)),
+            "nb_compense" to distinct(rec).toString(),
+            "total_compense" to nb(rec.sumOf { it.amount }),
+            "total_general" to nb(cabines.sumOf(::value) + agents.sumOf(::value) + rec.sumOf { it.amount }),
             "total_cabines" to Formats.amount(cabines.sumOf(::value)),
             "nb_cabines" to cabines.size.toString(),
-            "total_agents" to Formats.amount(agents.sumOf(::value)),
-            "nb_agents" to agents.size.toString(),
             "total_uv" to Formats.amount(rec.sumOf(::value)),
             "nb_uv" to rec.size.toString(),
             "operateurs" to blocks.toString(),

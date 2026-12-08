@@ -118,7 +118,7 @@ fun TestSmsScreen(onBack: () -> Unit) {
                     InfoCard(Modifier.padding(top = 16.dp)) {
                         Text(
                             when {
-                                received -> "Reconnu : UV reçues (rubrique 3)"
+                                received -> "Reconnu : réception (COMPENSE si l'expéditeur est un agent)"
                                 t.status == TxStatus.FAILED -> "Reconnu : envoi ÉCHOUÉ (non compté)"
                                 else -> "Reconnu : envoi"
                             },

@@ -97,6 +97,7 @@ fun SettingsScreen(onOpenMerchants: () -> Unit, onOpenTemplate: () -> Unit, onOp
     var changePin by remember { mutableStateOf(false) }
     var rereadDialog by remember { mutableStateOf(false) }
     var payDialog by remember { mutableStateOf(false) }
+    var nameDialog by remember { mutableStateOf(false) }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) {
@@ -174,7 +175,11 @@ fun SettingsScreen(onOpenMerchants: () -> Unit, onOpenTemplate: () -> Unit, onOp
             if (com.ravito.app.ui.components.rememberFeature("test_sms")) {
                 SettingRow("Tester un SMS", "Coller un SMS pour voir ce que Ravito en comprend", onClick = onOpenTestSms)
             }
-            SettingRow("Modèle de rapport", "Rubriques cabines, agents, UV reçues ; zones comme {date}, {total}", onClick = onOpenTemplate)
+            SettingRow(
+                "Votre nom dans le rapport",
+                listOf(s.lastName, s.firstNames).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Non renseigné : touchez pour l'ajouter" },
+            ) { nameDialog = true }
+            SettingRow("Modèle de rapport", "Point journalier : POS, AGENTS, COMPENSE ; modifiable", onClick = onOpenTemplate)
             SettingRow("Période du rapport", "De ${minutesLabel(s.period.startMinutes)} à ${minutesLabel(s.period.endMinutes)}") {
                 pickTime = "start"
             }
@@ -325,6 +330,27 @@ fun SettingsScreen(onOpenMerchants: () -> Unit, onOpenTemplate: () -> Unit, onOp
     }
 
     // ---------------------------------------------------------- Dialogues
+    if (nameDialog) {
+        var last by remember { mutableStateOf(s.lastName) }
+        var first by remember { mutableStateOf(s.firstNames) }
+        AlertDialog(
+            onDismissRequest = { nameDialog = false },
+            title = { Text("Votre nom dans le rapport") },
+            text = {
+                Column {
+                    OutlinedTextField(value = last, onValueChange = { last = it.uppercase() }, singleLine = true, label = { Text("NOM (ex. EBA)") })
+                    OutlinedTextField(value = first, onValueChange = { first = it }, singleLine = true, label = { Text("Prénoms (ex. Junior)") }, modifier = Modifier.padding(top = 8.dp))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    app.settings.update { it.copy(lastName = last.trim(), firstNames = first.trim()) }
+                    nameDialog = false
+                }) { Text("Enregistrer") }
+            },
+            dismissButton = { TextButton(onClick = { nameDialog = false }) { Text("Annuler") } },
+        )
+    }
     if (rereadDialog) {
         AlertDialog(
             onDismissRequest = { rereadDialog = false },

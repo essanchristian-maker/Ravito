@@ -98,11 +98,15 @@ enum class TxKind(val label: String) {
 
 /**
  * Rubrique du rapport pour un numéro (gardée dans le carnet) :
- * les cabines qu'on recharge et les agents Mobile Money (dépôts / retraits).
+ *  - CABINE = POS, gérants de cabine qu'on recharge ;
+ *  - AGENT  = agents Mobile Money (dépôts / retraits) ; ce qu'ils renvoient est la « compense » ;
+ *  - CAISSE = la caisse qui recharge le ravitailleur : ni ses envois ni ses réceptions ne comptent.
+ * (Les noms CABINE / AGENT sont gardés tels quels : ils sont stockés dans la base.)
  */
 enum class Category(val label: String, val reportLabel: String) {
-    CABINE("Cabine", "CABINES"),
-    AGENT("Agent Mobile Money", "AGENTS MOBILE MONEY"),
+    CABINE("POS", "POS"),
+    AGENT("Agent", "AGENTS"),
+    CAISSE("Caisse", "CAISSE"),
     ;
 
     companion object {

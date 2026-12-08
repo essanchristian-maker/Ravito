@@ -320,7 +320,7 @@ private fun TodayHero(s: ReportGenerator.Summary?, operators: List<Operator>) {
         Spacer(Modifier.height(6.dp))
         val received = s?.received?.total ?: 0
         Text(
-            Formats.plural(s?.count ?: 0, "envoi") + if (received > 0) "  ·  UV reçues ${Formats.amount(received)}" else "",
+            Formats.plural(s?.count ?: 0, "envoi") + if (received > 0) "  ·  Compense ${Formats.amount(received)}" else "",
             color = Color.White.copy(alpha = 0.85f),
             style = MaterialTheme.typography.bodyMedium,
         )
@@ -364,7 +364,12 @@ fun TransactionRow(v: TransactionView, zone: ZoneId, onClick: () -> Unit) {
             )
             val sub = buildList {
                 add(Instant.ofEpochMilli(tx.timestamp).atZone(zone).format(timeFmt))
-                if (received) add("UV reçues") else v.category?.let { add(it.label) }
+                when {
+                    received && v.category == com.ravito.app.domain.Category.CAISSE -> add("Caisse · non compté")
+                    received && v.category == null -> add("Reçu · à classer")
+                    received -> add("Compense")
+                    else -> v.category?.let { add(it.label) }
+                }
                 tx.simSlot?.let { add("SIM $it") }
                 if (tx.status == TxStatus.FAILED) add("Échoué")
                 if (tx.excluded) add("Exclu")
