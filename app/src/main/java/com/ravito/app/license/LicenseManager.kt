@@ -44,6 +44,16 @@ data class Release(val versionCode: Int, val versionName: String, val url: Strin
 class LicenseManager(private val context: Context) {
 
     private val prefs = context.getSharedPreferences("ravito_license", Context.MODE_PRIVATE)
+
+    /** Identifiant stable de ce téléphone pour Ravito (survit à une réinstallation).
+     *  Déclaré AVANT _state : evaluate() s'en sert pendant la construction. */
+    val deviceId: String by lazy {
+        @SuppressLint("HardwareIds")
+        val androidId = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
+        val digest = MessageDigest.getInstance("SHA-256").digest("ravito:$androidId:${context.packageName}".toByteArray())
+        digest.joinToString("") { "%02x".format(it) }.take(32)
+    }
+
     private val _state = MutableStateFlow(evaluate())
     val state: StateFlow<LicenseState> = _state.asStateFlow()
 
@@ -53,14 +63,6 @@ class LicenseManager(private val context: Context) {
     val code: String? get() = prefs.getString(KEY_CODE, null)
 
     val license: License? get() = prefs.getString(KEY_TOKEN, null)?.let { LicenseToken.verify(it) }
-
-    /** Identifiant stable de ce téléphone pour Ravito (survit à une réinstallation). */
-    val deviceId: String by lazy {
-        @SuppressLint("HardwareIds")
-        val androidId = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
-        val digest = MessageDigest.getInstance("SHA-256").digest("ravito:$androidId:${context.packageName}".toByteArray())
-        digest.joinToString("") { "%02x".format(it) }.take(32)
-    }
 
     /** Heure de référence : jamais en arrière. */
     fun trustedNow(): Long {
