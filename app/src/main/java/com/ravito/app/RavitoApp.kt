@@ -35,5 +35,7 @@ class RavitoApp : Application() {
         com.ravito.app.telemetry.Telemetry.installCrashHandler(this)
         Notifications.createChannels(this)
         if (settings.current.onboardingDone) Scheduler.scheduleAll(this)
+        // Un plantage précédent est en attente : on l'envoie au plus vite, en tâche de fond.
+        if (com.ravito.app.telemetry.Telemetry.hasPendingErrors(this)) runCatching { Scheduler.reportErrors(this) }
     }
 }

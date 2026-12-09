@@ -92,6 +92,10 @@ object Telemetry {
         drop(KEY_UNREC, report.unrecognized)
     }
 
+    /** Vrai s'il reste des erreurs (plantages compris) à envoyer au serveur. */
+    fun hasPendingErrors(ctx: Context): Boolean =
+        (prefs(ctx).getString(KEY_ERRORS, "[]") ?: "[]").length > 2
+
     /** Enregistre les plantages pour les remonter au prochain contact. */
     fun installCrashHandler(ctx: Context) {
         val previous = Thread.getDefaultUncaughtExceptionHandler()

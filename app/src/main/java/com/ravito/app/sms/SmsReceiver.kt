@@ -49,8 +49,9 @@ class SmsReceiver : BroadcastReceiver() {
                     val body = parts.joinToString("") { it.messageBody ?: it.displayMessageBody ?: "" }
                     app.repository.processSms(sender, body, now, subId)
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 Log.e(RavitoRepository.TAG, "Traitement SMS impossible", e)
+                runCatching { com.ravito.app.telemetry.Telemetry.error(context, e) }
             } finally {
                 pending.finish()
             }

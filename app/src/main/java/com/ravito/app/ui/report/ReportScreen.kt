@@ -112,13 +112,18 @@ class ReportViewModel(private val app: RavitoApp) : ViewModel() {
                 app.repository.drafts.observe(d.toString()),
                 app.repository.observePendingReviewCount(range.first, range.last + 1),
             ) { txs, draft, pending ->
-                val report = txs.map { it.toReportTx() }
+                val report = runCatching { txs.map { it.toReportTx() } }
+                    .onFailure { com.ravito.app.telemetry.Telemetry.error(app, it) }.getOrDefault(emptyList())
                 val options = s.reportOptions()
-                val summary = ReportGenerator.summarize(report, options)
+                val summary = runCatching { ReportGenerator.summarize(report, options) }
+                    .onFailure { com.ravito.app.telemetry.Telemetry.error(app, it) }
+                    .getOrElse { ReportGenerator.summarize(emptyList(), options) }
                 val names = report.associate { it.recipientNumber to it.recipientName }
                 State(
                     date = d,
-                    generated = ReportGenerator.generate(d, report, options, zone),
+                    generated = runCatching { ReportGenerator.generate(d, report, options, zone) }
+                        .onFailure { com.ravito.app.telemetry.Telemetry.error(app, it) }
+                        .getOrElse { "Le rapport n'a pas pu être préparé. Le problème a été signalé, une correction arrive." },
                     draft = draft?.text,
                     summary = summary,
                     pendingReview = pending,

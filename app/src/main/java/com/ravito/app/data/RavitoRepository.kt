@@ -190,7 +190,14 @@ class RavitoRepository(
                 readInbox(since) { address, body, date, subId ->
                     if (Operator.matchSender(address, senders) == null) return@readInbox
                     scanned++
-                    when (processSms(address, body, date, subId)) {
+                    val outcome = try {
+                        processSms(address, body, date, subId)
+                    } catch (e: Throwable) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                        com.ravito.app.telemetry.Telemetry.error(context, e)
+                        Outcome.IGNORED
+                    }
+                    when (outcome) {
                         Outcome.ADDED -> added++
                         Outcome.TO_REVIEW -> review++
                         else -> Unit
@@ -199,8 +206,10 @@ class RavitoRepository(
                 settings.update { it.copy(lastInboxSync = now) }
                 SyncReport(scanned, added, review)
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             Log.e(TAG, "Synchronisation impossible", e)
+            com.ravito.app.telemetry.Telemetry.error(context, e)
             SyncReport(0, 0, 0, e.message ?: e.javaClass.simpleName)
         } finally {
             _syncing.value = false

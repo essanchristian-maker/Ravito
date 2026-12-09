@@ -33,8 +33,9 @@ class WaveNotificationListener : NotificationListenerService() {
         app.appScope.launch {
             try {
                 app.repository.processNotification(op, body, whenMs, stableId)
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 Log.e(RavitoRepository.TAG, "Notification Wave illisible", e)
+                runCatching { com.ravito.app.telemetry.Telemetry.error(app, e) }
             }
         }
     }

@@ -32,6 +32,15 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     }
 }
 
+/** Envoie au serveur les erreurs en attente (plantage compris), dès qu'Internet est là. */
+class ErrorReportWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val app = applicationContext as RavitoApp
+        if (!com.ravito.app.telemetry.Telemetry.hasPendingErrors(app)) return Result.success()
+        return if (runCatching { app.checkinNow() }.getOrDefault(false)) Result.success() else Result.retry()
+    }
+}
+
 /** Rappel du soir : synchronise, puis prévient « Votre rapport est prêt ». */
 class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
@@ -75,6 +84,14 @@ object Scheduler {
     fun scheduleAll(context: Context) {
         scheduleSync(context)
         scheduleReminder(context)
+    }
+
+    fun reportErrors(context: Context) {
+        val req = OneTimeWorkRequestBuilder<ErrorReportWorker>()
+            .setConstraints(androidx.work.Constraints.Builder().setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build())
+            .setBackoffCriteria(androidx.work.BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork("ravito_errors", ExistingWorkPolicy.KEEP, req)
     }
 
     fun scheduleSync(context: Context) {
