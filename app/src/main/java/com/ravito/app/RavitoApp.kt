@@ -33,9 +33,21 @@ class RavitoApp : Application() {
     override fun onCreate() {
         super.onCreate()
         com.ravito.app.telemetry.Telemetry.installCrashHandler(this)
-        Notifications.createChannels(this)
-        if (settings.current.onboardingDone) Scheduler.scheduleAll(this)
+        // Au moment d'un plantage : on tente d'envoyer la cause au serveur (5 s maximum) avant la fermeture.
+        val crashHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            runCatching {
+                val sender = Thread {
+                    runCatching { kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeout(5_000) { license.checkin(runCatching { settings.current.operatorsOrdered.map { it.name } }.getOrDefault(emptyList())) } } }
+                }
+                sender.start()
+                sender.join(6_000)
+            }
+            crashHandler?.uncaughtException(t, e)
+        }
         // Un plantage précédent est en attente : on l'envoie au plus vite, en tâche de fond.
         if (com.ravito.app.telemetry.Telemetry.hasPendingErrors(this)) runCatching { Scheduler.reportErrors(this) }
+        runCatching { Notifications.createChannels(this) }.onFailure { com.ravito.app.telemetry.Telemetry.error(this, it) }
+        if (settings.current.onboardingDone) runCatching { Scheduler.scheduleAll(this) }.onFailure { com.ravito.app.telemetry.Telemetry.error(this, it) }
     }
 }
