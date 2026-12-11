@@ -83,6 +83,8 @@ object SmsParser {
         "\\btransfert (effectue|reussi)",
         "\\byou have (sent|transferred)\\b",
         "\\btransfer of\\b.{0,40}\\bto\\b",
+        // MTN, format court : « Transfert 15000 FCFA a 2250500000000 le … »
+        "^\\s*transfert \\d[\\d .,]*\\s?(f\\s?cfa|fcfa|xof|f)\\s+(a|au|vers)\\b",
     )
 
     /** Dépôt fait par un marchand/agent vers un numéro (sortie de crédit). */
@@ -96,7 +98,7 @@ object SmsParser {
     private val failed = rx(
         "\\bechec\\b",
         "\\bechoue",
-        "\\bannule",
+        "\\bannule(?!r)",
         "\\bimpossible\\b",
         "\\binsuffisant",
         "\\bn'a pas (pu )?(etre )?abouti",
@@ -107,6 +109,18 @@ object SmsParser {
         "\\bfailed\\b",
         "\\bn'a pas pu etre",
         "\\bpas ete effectue",
+    )
+
+    /**
+     * Messages de l'opérateur qui ne sont pas des envois du marchand : jamais rangés dans « À vérifier ».
+     * Achats de forfaits / crédit de communication, demandes en cours, transferts entrants échoués.
+     */
+    private val notASend = rx(
+        "\\bachat (groupe|de forfait|de pass|de credit)\\b",
+        "\\bcredit de communication\\b",
+        "\\ben cours de traitement\\b",
+        "\\bdemande de renvoi\\b",
+        "\\bvers votre compte\\b",
     )
 
     private val sendContext = rx("\\btransf", "\\benvoi", "\\benvoy", "\\bdepot\\b", "\\bsent\\b")
@@ -168,6 +182,8 @@ object SmsParser {
             if (failed.any { it.containsMatchIn(text) } || hint.amount <= 0) return Result.Ignored(IgnoreReason.RECEIVED)
             return Result.Transaction(hint.copy(kind = TxKind.RECEIVED, status = TxStatus.SUCCESS))
         }
+
+        if (notASend.any { it.containsMatchIn(text) }) return Result.Ignored(IgnoreReason.INFO)
 
         val isTransfer = sendTransfer.any { it.containsMatchIn(text) }
         val isDeposit = !isTransfer && sendDeposit.any { it.containsMatchIn(text) }

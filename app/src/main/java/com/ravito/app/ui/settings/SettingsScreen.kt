@@ -180,8 +180,18 @@ fun SettingsScreen(onOpenMerchants: () -> Unit, onOpenTemplate: () -> Unit, onOp
                 listOf(s.lastName, s.firstNames).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Non renseigné : touchez pour l'ajouter" },
             ) { nameDialog = true }
             SettingRow("Modèle de rapport", "Point journalier : POS, AGENTS, COMPENSE ; modifiable", onClick = onOpenTemplate)
-            SettingRow("Période du rapport", "De ${minutesLabel(s.period.startMinutes)} à ${minutesLabel(s.period.endMinutes)}") {
+            SettingRow(
+                "Période du rapport",
+                "De ${minutesLabel(s.period.startMinutes)} à ${minutesLabel(s.period.endMinutes)}" +
+                    if (s.period.isFullDay) " (journée entière)" else " : les envois hors de ces heures ne sont pas comptés",
+            ) {
                 pickTime = "start"
+            }
+            if (!s.period.isFullDay) {
+                SettingRow("Revenir à la journée entière", "Compter tous les envois de 00:00 à 23:59") {
+                    app.settings.update { it.copy(period = com.ravito.app.domain.ReportPeriod()) }
+                    android.widget.Toast.makeText(ctx, "Période : journée entière", android.widget.Toast.LENGTH_SHORT).show()
+                }
             }
             SwitchRow("Compter les frais dans le total", s.includeFees) { v -> app.settings.update { it.copy(includeFees = v) } }
             SwitchRow("Afficher le solde de fin de journée", s.showBalances) { v -> app.settings.update { it.copy(showBalances = v) } }

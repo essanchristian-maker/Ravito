@@ -199,7 +199,7 @@ fun ReportScreen(onOpenReview: () -> Unit) {
                 }
                 Column(Modifier.weight(1f).clickable { showDate = true }, horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(dayLabel(date), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    st?.let { if (!it.fullDay) Text("Période ${it.periodLabel}", style = MaterialTheme.typography.bodySmall) }
+                    st?.let { if (!it.fullDay) Text("⚠ Période réduite : ${it.periodLabel} seulement", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold) }
                 }
                 IconButton(
                     onClick = { editing = false; vm.date.value = date.plusDays(1) },

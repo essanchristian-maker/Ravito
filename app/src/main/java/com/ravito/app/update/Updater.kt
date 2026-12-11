@@ -46,6 +46,27 @@ class Updater(private val context: Context) {
         }
     }
 
+    /**
+     * Le fichier doit être signé avec la même clé que l'application installée.
+     * (Android le refuserait aussi à l'installation ; on l'écarte avant même de le proposer.)
+     */
+    private fun sameSigner(apk: File): Boolean {
+        if (Build.VERSION.SDK_INT < 28) return true // vérifié par Android à l'installation
+        return try {
+            val pm = context.packageManager
+            val flag = android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+            fun digests(sigs: Array<android.content.pm.Signature>?) =
+                sigs.orEmpty().map { java.security.MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).toList() }.toSet()
+            val mine = pm.getPackageInfo(context.packageName, flag).signingInfo ?: return false
+            val theirs = pm.getPackageArchiveInfo(apk.path, flag)?.signingInfo ?: return false
+            val a = digests(if (mine.hasMultipleSigners()) mine.apkContentsSigners else mine.signingCertificateHistory)
+            val b = digests(if (theirs.hasMultipleSigners()) theirs.apkContentsSigners else theirs.signingCertificateHistory)
+            a.isNotEmpty() && a.intersect(b).isNotEmpty()
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     suspend fun downloadAndInstall(release: Release) {
         if (_state.value is State.Downloading) return
         _state.value = State.Downloading(0)
@@ -55,6 +76,7 @@ class Updater(private val context: Context) {
                 dir.listFiles()?.forEach { it.delete() }
                 val out = File(dir, "Ravito-${release.versionCode}.apk")
                 var url = URL(release.url)
+                require(url.protocol == "https") { "lien non sécurisé" }
                 var conn: HttpURLConnection
                 var hops = 0
                 while (true) { // GitHub redirige vers son stockage de fichiers
@@ -63,7 +85,9 @@ class Updater(private val context: Context) {
                     }
                     val code = conn.responseCode
                     if (code in 300..399 && hops++ < 5) {
-                        url = URL(url, conn.getHeaderField("Location")); conn.disconnect(); continue
+                        url = URL(url, conn.getHeaderField("Location")); conn.disconnect()
+                        require(url.protocol == "https") { "redirection non sécurisée" }
+                        continue
                     }
                     if (code != 200) throw IllegalStateException("HTTP $code")
                     break
@@ -87,7 +111,7 @@ class Updater(private val context: Context) {
                 val info = context.packageManager.getPackageArchiveInfo(out.path, 0)
                 @Suppress("DEPRECATION")
                 val v = info?.let { if (Build.VERSION.SDK_INT >= 28) it.longVersionCode.toInt() else it.versionCode } ?: -1
-                if (info?.packageName != context.packageName || v <= BuildConfig.VERSION_CODE) {
+                if (info?.packageName != context.packageName || v <= BuildConfig.VERSION_CODE || !sameSigner(out)) {
                     out.delete(); throw IllegalStateException("fichier invalide")
                 }
                 out

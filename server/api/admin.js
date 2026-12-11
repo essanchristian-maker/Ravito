@@ -35,6 +35,31 @@ const SENSITIVE = new Set(['pay', 'unlimited', 'block', 'transfer', 'delete', 'p
 /** Ralentit les essais de mot de passe (anti-devinette). */
 const slow = () => new Promise((r) => setTimeout(r, 700));
 
+// ---- Anti-devinette : après 8 mauvais mots de passe / codes depuis la même adresse, blocage 15 min.
+const MAX_FAILS = 8;
+const LOCK_MS = 15 * 60_000;
+const ipKey = (req) => {
+  const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '?').split(',')[0].trim();
+  return 'guard/' + crypto.createHash('sha256').update('ravito-guard:' + ip).digest('hex').slice(0, 24) + '.json';
+};
+async function lockedOut(req) {
+  const g = await readJson(ipKey(req)).catch(() => null);
+  return !!g && g.until > Date.now();
+}
+async function recordFailure(req, what) {
+  const key = ipKey(req);
+  const g = (await readJson(key).catch(() => null)) || { n: 0, until: 0 };
+  if (g.until && g.until <= Date.now()) { g.n = 0; g.until = 0; }
+  g.n += 1;
+  if (g.n >= MAX_FAILS) {
+    g.until = Date.now() + LOCK_MS;
+    await notify('⚠️ Portail Ravito : tentatives suspectes', `${g.n} essais ratés (${what}). Accès bloqué 15 min pour cet appareil.`).catch(() => {});
+  }
+  await writeJson(key, g).catch(() => {});
+  await slow();
+}
+const clearFailures = (req) => remove(ipKey(req)).catch(() => {});
+
 const sum7 = (stats, key) => {
   const days = Object.keys(stats || {}).sort().slice(-7);
   return days.reduce((t, d) => t + (stats[d]?.[key] || 0), 0);
@@ -86,12 +111,17 @@ export default async function handler(req, res) {
   const b = req.method === 'POST' ? body(req) : {};
 
   // --- Connexion et mot de passe oublié (sans session)
+  if ((action === 'login' || action === 'recover') && (await lockedOut(req))) {
+    return send(res, 429, { error: 'Trop d\'essais. Réessayez dans 15 minutes.' });
+  }
   if (action === 'login') {
-    if (!(await checkPassword(b.password))) { await slow(); return send(res, 401, { error: 'mot_de_passe' }); }
+    if (!(await checkPassword(b.password))) { await recordFailure(req, 'mot de passe'); return send(res, 401, { error: 'mot_de_passe' }); }
+    await clearFailures(req);
     return send(res, 200, { session: await newSession() });
   }
   if (action === 'recover') {
-    if (!(await checkRecovery(b.recovery))) { await slow(); return send(res, 401, { error: 'code_secours' }); }
+    if (!(await checkRecovery(b.recovery))) { await recordFailure(req, 'code de secours'); return send(res, 401, { error: 'code_secours' }); }
+    await clearFailures(req);
     if (!passwordIsValid(b.password)) return send(res, 400, { error: 'Le mot de passe doit faire au moins 8 caractères.' });
     const recovery = await setPassword(b.password);
     await notify('🔑 Mot de passe du portail changé', 'Le mot de passe a été réinitialisé avec le code de secours.');
@@ -100,9 +130,12 @@ export default async function handler(req, res) {
 
   const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
   if (!(await checkSession(token))) return send(res, 401, { error: 'non_autorise' });
-  if (SENSITIVE.has(action) && req.method === 'POST' && !(await checkPassword(b.confirm))) {
-    await slow();
-    return send(res, 403, { error: 'confirmation' });
+  if (SENSITIVE.has(action) && req.method === 'POST') {
+    if (await lockedOut(req)) return send(res, 429, { error: 'Trop d\'essais. Réessayez dans 15 minutes.' });
+    if (!(await checkPassword(b.confirm))) {
+      await recordFailure(req, 'confirmation');
+      return send(res, 403, { error: 'confirmation' });
+    }
   }
   const cfg = await loadConfig();
 

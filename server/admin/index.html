@@ -232,7 +232,7 @@ function renderLogin(err = '') {
   const go = async () => {
     $('#go').disabled = true;
     try { const j = await api('login', { password: $('#pw').value.trim() }); session.set(j.session); await load(); }
-    catch (e) { if (e.message !== '401') renderLogin('Mot de passe incorrect.'); }
+    catch (e) { if (e.message !== '401') renderLogin(/^Trop/.test(e.message) ? e.message : 'Mot de passe incorrect.'); }
   };
   $('#go').onclick = go; $('#pw').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
   $('#forgot').onclick = openRecover;

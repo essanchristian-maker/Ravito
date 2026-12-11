@@ -182,7 +182,7 @@ fun HistoryScreen(
         ) {
             item { ScreenHeader("Ravito") }
 
-            item { TodayHero(today, settings.operatorsOrdered) }
+            item { TodayHero(today, settings.operatorsOrdered, settings.period) }
 
             item {
                 val lic by app.license.state.collectAsStateWithLifecycle()
@@ -306,7 +306,7 @@ private fun Pill(text: String, selected: Boolean, onClick: () -> Unit) {
 
 /** Carte d'accueil : total envoyé aujourd'hui en très grand, comme le solde dans Wave. */
 @Composable
-private fun TodayHero(s: ReportGenerator.Summary?, operators: List<Operator>) {
+private fun TodayHero(s: ReportGenerator.Summary?, operators: List<Operator>, period: com.ravito.app.domain.ReportPeriod) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
             .clip(RoundedCornerShape(28.dp))
@@ -315,6 +315,18 @@ private fun TodayHero(s: ReportGenerator.Summary?, operators: List<Operator>) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text("Envoyé aujourd'hui", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodyMedium)
+        if (!period.isFullDay) {
+            // Une période réduite explique un total à 0 : on le dit clairement.
+            Text(
+                "⚠ Seulement de ${period.label().replace(" - ", " à ")} (Paramètres → Période du rapport)",
+                color = Color.White,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.padding(top = 6.dp).clip(RoundedCornerShape(50))
+                    .background(Color(0x33FFB300)).padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
         Spacer(Modifier.height(4.dp))
         Text(Formats.amount(s?.total ?: 0), style = AmountHero, color = Color.White)
         Spacer(Modifier.height(6.dp))

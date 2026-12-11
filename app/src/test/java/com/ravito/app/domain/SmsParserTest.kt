@@ -203,4 +203,56 @@ class SmsParserTest {
         assertNull(Operator.matchSender("+2250707080910", senders))
         assertNull(Operator.matchSender("Orange", senders))
     }
+
+    // ---- MTN : messages vus chez un client en production (numéros et références masqués) ----
+
+    @Test
+    fun mtnAchatsDeForfaitsIgnores() {
+        listOf(
+            "Achat groupe de 500F - 1Go + 60mins -2j Montant: 500FCFA via MoMo au 2250500000001 a ete effectue avec succes.Balance: 1042318FCFA.Commission 0FCFA  en attente : Solde de la commission : 1129 FCFA . ID de transaction: 10000000001.",
+            "Achat groupe de 300mins -7J  Montant: 1000FCFA via MoMo au 2250500000002 a ete effectue avec succes.ID de transaction: 10000000002.Balance: 50000FCFA.",
+            "Le paiement de 500 FCFA a BundleByPOS a ete effectue avec succes le 11-12-2026 15:48:16. Code:  Frais: 0 FCFA. Trx ID: 10000000003.Tous vos transferts d'argent sont GRATUITS avec MTN MoMo.",
+            "Le paiement de 1000 FCFA de credit de communication MTN au 2250500000004 a ete effectue avec succes. Solde: 20000 FCFA Transaction 10000000004.",
+            "Le paiement de 500 FCFA a BundleByPOS a echoue 11-12-2026 15:48:16. Code: . ID Transaction: 10000000005.",
+        ).forEach { body ->
+            val r = SmsParser.parse(Operator.MTN, body)
+            assertTrue("Doit être ignoré : $body -> $r", r is SmsParser.Result.Ignored)
+        }
+    }
+
+    @Test
+    fun mtnDemandeEnCoursEtTransfertEntrantEchoueIgnores() {
+        listOf(
+            "Cher client, la demande de renvoi de fond du montant de 15000 FCFA vers le (2250500000006) est en cours de traitement. MoMo vous remercie.",
+            "Le transfert de 50000 FCFA vers votre compte a echoue. Expediteur: JEAN KOUASSI. DATE: 2026-12-10 10:00:00. Transaction Id: 10000000007. Vous devez faire une nouvelle demande.",
+        ).forEach { body ->
+            val r = SmsParser.parse(Operator.MTN, body)
+            assertTrue("Doit être ignoré : $body -> $r", r is SmsParser.Result.Ignored)
+        }
+    }
+
+    @Test
+    fun mtnTransfertFormatCourt() {
+        val t = tx(
+            Operator.MTN,
+            "Transfert 15000 FCFA a 2250500000008 le 10-12-2026 09:12:30. Solde: 5000 FCFA. ID: 10000000008. Pour l'annuler : *133# opt 6 puis 1.",
+        )
+        assertEquals(TxKind.TRANSFER, t.kind)
+        assertEquals(TxStatus.SUCCESS, t.status)
+        assertEquals(15_000L, t.amount)
+        assertEquals(5_000L, t.balanceAfter)
+        assertEquals("0500000008", t.recipientNumber)
+    }
+
+    @Test
+    fun mtnEnvoiClassiqueToujoursReconnu() {
+        val t = tx(
+            Operator.MTN,
+            "Vous avez transfere 40000 FCFA au 2250500000009 le 11-12-2026 18:43:57. Votre nouveau solde est de: 7318 FCFA. ID Transaction: 10000000009.",
+        )
+        assertEquals(40_000L, t.amount)
+        assertEquals("0500000009", t.recipientNumber)
+        val r = SmsParser.parse(Operator.MTN, "Vous avez recu 410000 FCFA de la part du 2250500000010 sur votre compte marchand Mobile Money le 11-12-2026 12:14:09. Votre nouveau solde est de: 1192818 FCFA. ID Transaction: 10000000010.")
+        assertTrue(r is SmsParser.Result.Transaction && r.tx.kind == TxKind.RECEIVED && r.tx.amount == 410_000L)
+    }
 }

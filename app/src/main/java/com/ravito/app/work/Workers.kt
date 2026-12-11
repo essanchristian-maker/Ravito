@@ -72,6 +72,8 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
 /** Replanifie le rappel et la synchro après un redémarrage ou une mise à jour. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        // Récepteur public : on n'accepte que les deux événements système attendus.
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
         val app = context.applicationContext as RavitoApp
         if (app.settings.current.onboardingDone) Scheduler.scheduleAll(context)
     }
