@@ -45,6 +45,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -98,6 +99,8 @@ class ReportViewModel(private val app: RavitoApp) : ViewModel() {
         val pendingReview: Int,
         /** Numéros des envois pas encore rangés (cabine / agent) -> nom connu. */
         val toClassify: List<Pair<String, String?>>,
+        /** Numéros du jour déjà rangés : numéro, nom connu, rubrique (modifiable). */
+        val classified: List<Triple<String, String?, Category>> = emptyList(),
         val periodLabel: String,
         val fullDay: Boolean,
     ) {
@@ -128,6 +131,12 @@ class ReportViewModel(private val app: RavitoApp) : ViewModel() {
                     summary = summary,
                     pendingReview = pending,
                     toClassify = summary.unclassifiedNumbers.map { it to names[it] },
+                    classified = report.asSequence()
+                        .filter { it.category != null && it.recipientNumber != null }
+                        .distinctBy { it.recipientNumber }
+                        .map { Triple(it.recipientNumber!!, it.recipientName, it.category!!) }
+                        .sortedWith(compareBy({ it.third.ordinal }, { it.second ?: it.first }))
+                        .toList(),
                     periodLabel = s.period.label(),
                     fullDay = s.period.isFullDay,
                 )
@@ -234,8 +243,9 @@ fun ReportScreen(onOpenReview: () -> Unit) {
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        "Indiquez une fois pour toutes : POS (cabine), Agent (dépôt / retrait) ou Caisse (non compté). " +
-                            "Les prochaines opérations avec ce numéro iront directement dans la bonne rubrique.",
+                        "Indiquez POS (cabine), Agent (dépôt / retrait) ou Caisse (non compté). " +
+                            "Les prochaines opérations avec ce numéro iront directement dans la bonne rubrique. " +
+                            "En cas d'erreur, corrigez dans « Numéros classés » plus bas.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     s.toClassify.forEach { (phone, name) ->
@@ -247,6 +257,11 @@ fun ReportScreen(onOpenReview: () -> Unit) {
                         CategoryChooser(null) { c -> vm.classify(phone, c) }
                     }
                 }
+            }
+
+            if (s.classified.isNotEmpty()) ClassifiedNumbers(s.classified) { phone, c ->
+                vm.classify(phone, c)
+                ctx.toast(if (c == null) "Classement retiré : le numéro est à classer" else "Enregistré : ${c.label}")
             }
 
             Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -337,6 +352,53 @@ fun ReportScreen(onOpenReview: () -> Unit) {
 
     if (showDate) {
         DatePickDialog(date, onPick = { editing = false; vm.date.value = if (it.isAfter(LocalDate.now())) LocalDate.now() else it }, onDismiss = { showDate = false })
+    }
+}
+
+/**
+ * Numéros du jour déjà classés : on peut corriger une erreur (Modifier) ou retirer le classement.
+ * Le classement vaut pour toutes les dates : le rapport se recalcule aussitôt.
+ */
+@Composable
+private fun ClassifiedNumbers(list: List<Triple<String, String?, Category>>, onChange: (String, Category?) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<String?>(null) }
+    InfoCard(Modifier.padding(vertical = 8.dp)) {
+        Row(
+            Modifier.fillMaxWidth().clickable { open = !open; editing = null },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("${Formats.plural(list.size, "numéro classé", "numéros classés")} ce jour", fontWeight = FontWeight.SemiBold)
+                Text("Une erreur de POS / Agent / Caisse ? Touchez pour corriger.", style = MaterialTheme.typography.bodySmall)
+            }
+            Text(if (open) "Fermer" else "Voir", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+        }
+        if (open) list.forEach { (phone, name, cat) ->
+            HorizontalDivider(Modifier.padding(top = 10.dp))
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        listOfNotNull(name?.takeIf { it.isNotBlank() }, Formats.prettyPhone(phone)).joinToString(" · "),
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(cat.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                }
+                if (editing == phone) {
+                    TextButton(onClick = { editing = null }) { Text("Fermer") }
+                } else {
+                    TextButton(onClick = { editing = phone }) { Text("Modifier") }
+                    TextButton(onClick = { onChange(phone, null) }) { Text("Retirer", color = MaterialTheme.colorScheme.error) }
+                }
+            }
+            if (editing == phone) {
+                Text("Choisissez la bonne rubrique :", style = MaterialTheme.typography.bodySmall)
+                CategoryChooser(cat) { c ->
+                    if (c != null && c != cat) onChange(phone, c)
+                    editing = null
+                }
+            }
+        }
     }
 }
 
