@@ -105,20 +105,26 @@ class ReportRangeTest {
         assertTrue(list, list.lines().first().startsWith("1. 21/12 09:00 - "))
         assertTrue(list, list.lines().first().endsWith("0102030405 - 50 000 F"))
 
-        // détail jour par jour, comme le point journalier
-        assertTrue(out, out.contains("DÉTAIL PAR JOUR"))
-        assertTrue(out, out.contains("Lundi 21/12 : 50 000\nPOS 01 - 50 000 | Agents 00 - 0 | Comp. 0 - 0"))
-        assertTrue(out, out.contains("Samedi 26/12 : 100 000\nPOS 00 - 0 | Agents 01 - 100 000"))
-        assertFalse(out, out.contains("22/12")) // jour sans activité : pas de ligne
+        // détail jour par jour : seulement si l'option est cochée
+        assertFalse(out, out.contains("DÉTAIL"))
+        val detailed = ReportGenerator.generate(
+            range.from, txs, ReportGenerator.Options(operators = listOf(Operator.ORANGE), withDetail = true), zone, range,
+        )
+        assertTrue(detailed, detailed.startsWith("Point hebdomadaire du 21/12/2026 au 27/12/2026"))
+        assertTrue(detailed, detailed.contains("APPRO POS+ AGENT +COMP = 180 000"))
+        assertTrue(detailed, detailed.contains("DÉTAIL PAR JOUR"))
+        assertTrue(detailed, detailed.contains("Lundi 21/12 : 50 000\nPOS 01 - 50 000 | Agents 00 - 0 | Comp. 0 - 0"))
+        assertTrue(detailed, detailed.contains("Samedi 26/12 : 100 000\nPOS 00 - 0 | Agents 01 - 100 000"))
+        assertFalse(detailed, detailed.contains("22/12")) // jour sans activité : pas de ligne
 
         // sur une année : détail par mois
         val year = ReportRange.of(RangeKind.YEAR, d)
-        val y = ReportGenerator.generate(year.from, txs, ReportGenerator.Options(operators = listOf(Operator.ORANGE)), zone, year)
+        val y = ReportGenerator.generate(year.from, txs, ReportGenerator.Options(operators = listOf(Operator.ORANGE), withDetail = true), zone, year)
         assertTrue(y, y.startsWith("Point annuel"))
         assertTrue(y, y.contains("DÉTAIL PAR MOIS\n\nDécembre 2026 : 180 000\nPOS 01 - 80 000 | Agents 01 - 100 000"))
 
         // un seul jour : pas de détail
-        val one = ReportGenerator.generate(d, txs, ReportGenerator.Options(operators = listOf(Operator.ORANGE)), zone)
+        val one = ReportGenerator.generate(d, txs, ReportGenerator.Options(operators = listOf(Operator.ORANGE), withDetail = true), zone)
         assertFalse(one, one.contains("DÉTAIL"))
     }
 }

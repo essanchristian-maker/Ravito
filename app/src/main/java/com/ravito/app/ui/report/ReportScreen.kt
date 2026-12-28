@@ -48,6 +48,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.TextButton
@@ -99,6 +100,9 @@ class ReportViewModel(private val app: RavitoApp) : ViewModel() {
     /** Nombre de mois retenu pour « Plusieurs mois ». */
     val months = MutableStateFlow(6)
 
+    /** Option : ajouter le détail jour par jour au rapport sur plusieurs jours (désactivée par défaut). */
+    val detail = MutableStateFlow(false)
+
     fun setKind(kind: RangeKind) {
         val cur = range.value
         // On garde la date de fin affichée comme repère (ex. du jour choisi au mois qui le contient).
@@ -139,8 +143,8 @@ class ReportViewModel(private val app: RavitoApp) : ViewModel() {
         val text: String get() = draft ?: generated
     }
 
-    val state: StateFlow<State?> = combine(range, app.settings.state) { r, s -> r to s }
-        .flatMapLatest { (r, s) ->
+    val state: StateFlow<State?> = combine(range, detail, app.settings.state) { r, d, s -> Triple(r, d, s) }
+        .flatMapLatest { (r, d, s) ->
             val bounds = r.bounds(s.period, zone)
             // Période horaire réduite (ex. 08:00 - 18:00) : on ne garde que ces heures-là, jour par jour.
             val slices = if (s.period.isFullDay || r.isSingleDay) null else r.millisRanges(s.period, zone)
@@ -152,7 +156,7 @@ class ReportViewModel(private val app: RavitoApp) : ViewModel() {
                 val txs = if (slices == null) all else all.filter { t -> slices.any { t.tx.timestamp in it } }
                 val report = runCatching { txs.map { it.toReportTx() } }
                     .onFailure { com.ravito.app.telemetry.Telemetry.error(app, it) }.getOrDefault(emptyList())
-                val options = s.reportOptions()
+                val options = s.reportOptions().copy(withDetail = d)
                 val summary = runCatching { ReportGenerator.summarize(report, options) }
                     .onFailure { com.ravito.app.telemetry.Telemetry.error(app, it) }
                     .getOrElse { ReportGenerator.summarize(emptyList(), options) }
@@ -225,6 +229,7 @@ fun ReportScreen(onOpenReview: () -> Unit) {
     val st by vm.state.collectAsStateWithLifecycle()
     val range by vm.range.collectAsStateWithLifecycle()
     val months by vm.months.collectAsStateWithLifecycle()
+    val detail by vm.detail.collectAsStateWithLifecycle()
     var editing by rememberSaveable { mutableStateOf(false) }
     var editText by rememberSaveable { mutableStateOf("") }
     var showDate by remember { mutableStateOf(false) }
@@ -297,6 +302,25 @@ fun ReportScreen(onOpenReview: () -> Unit) {
                     enabled = range.to.isBefore(LocalDate.now()),
                 ) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Période suivante")
+                }
+            }
+
+            // Option : détail jour par jour (ou mois par mois) sous le résumé
+            if (!range.isSingleDay) {
+                val byMonth = range.dayCount > ReportGenerator.MAX_DETAIL_DAYS
+                Row(
+                    Modifier.fillMaxWidth().clickable { editing = false; vm.detail.value = !detail }.padding(top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(if (byMonth) "Ajouter le détail mois par mois" else "Ajouter le détail jour par jour", fontWeight = FontWeight.Medium)
+                        Text(
+                            "POS, agents et compense de chaque ${if (byMonth) "mois" else "jour"}, sous le résumé",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(checked = detail, onCheckedChange = { editing = false; vm.detail.value = it })
                 }
             }
 

@@ -112,7 +112,7 @@ TOTAL : {nb_envois} - {total}
         "{cabines}" to "Rubrique des envois aux cabines, avec la liste",
         "{agents}" to "Rubrique des envois aux agents Mobile Money, avec la liste",
         "{uv_recues}" to "Rubrique des UV reçues des agents, avec la liste",
-        "{detail}" to "Rapport sur plusieurs jours : POS, agents et compense jour par jour (mois par mois au-delà de 31 jours). Ajouté à la fin s'il n'est pas dans le modèle",
+        "{detail}" to "Option « Détail » du rapport sur plusieurs jours : POS, agents et compense jour par jour (mois par mois au-delà de 31 jours). Ajouté à la fin s'il n'est pas dans le modèle",
         "{a_classer}" to "Envois à des numéros pas encore classés (vide s'il n'y en a pas)",
         "{total_cabines} {nb_cabines} {total_agents} {nb_agents} {total_uv} {nb_uv}" to "Totaux et nombres de chaque rubrique",
         "{operateurs}" to "Un bloc par opérateur actif, avec la liste numérotée",
@@ -142,6 +142,8 @@ TOTAL : {nb_envois} - {total}
         val period: ReportPeriod = ReportPeriod(),
         val lastName: String = "",
         val firstNames: String = "",
+        /** Option du rapport sur plusieurs jours : ajouter le détail jour par jour (mois par mois au-delà de 31 jours). */
+        val withDetail: Boolean = false,
     )
 
     data class Summary(
@@ -284,7 +286,7 @@ TOTAL : {nb_envois} - {total}
             days.getOrNull(slices.indexOfFirst { tx.timestamp in it })
                 ?: Instant.ofEpochMilli(tx.timestamp).atZone(zone).toLocalDate()
 
-        val detail = if (!multiDay) "" else buildString {
+        val detail = if (!multiDay || !options.withDetail) "" else buildString {
             val byMonth = range.dayCount > MAX_DETAIL_DAYS
             fun bucket(tx: ReportTx): Any = if (byMonth) YearMonth.from(dayOf(tx)) else dayOf(tx)
             val keys: List<Any> = if (byMonth) days.map { YearMonth.from(it) }.distinct() else days
@@ -351,7 +353,7 @@ TOTAL : {nb_envois} - {total}
         }
 
         var template = if (multiDay) options.template.replace("Point journalier", range.pointTitle()) else options.template
-        if (multiDay && "{detail}" !in template) template += "\n\n{detail}"
+        if (multiDay && options.withDetail && "{detail}" !in template) template += "\n\n{detail}"
         var out = Regex("\\{([a-z_]+)\\}").replace(template) { m -> values[m.groupValues[1]] ?: m.value }
         out = out.lines().joinToString("\n") { it.trimEnd() }
         out = Regex("\n{3,}").replace(out, "\n\n")
