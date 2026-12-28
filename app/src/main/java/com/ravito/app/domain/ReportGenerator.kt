@@ -6,7 +6,6 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /** Ligne d'historique telle que vue par le rapport (nom et rubrique déjà résolus via le carnet). */
 data class ReportTx(
@@ -124,9 +123,8 @@ TOTAL : {nb_envois} - {total}
         "{orange_liste} {orange_total} {orange_nb} {orange_solde}" to "Idem pour un opérateur (orange, mtn, moov, wave)",
     )
 
-    private val dateFmt = DateTimeFormatter.ofPattern("dd/MM/yyyy")
-    private val longDateFmt = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.FRENCH)
     private val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
+    private val dayTimeFmt = DateTimeFormatter.ofPattern("dd/MM HH:mm")
 
     data class Options(
         val template: String = DEFAULT_TEMPLATE,
@@ -198,7 +196,18 @@ TOTAL : {nb_envois} - {total}
         )
     }
 
-    fun generate(date: LocalDate, txs: List<ReportTx>, options: Options, zone: ZoneId = ZoneId.systemDefault()): String {
+    /**
+     * Texte du rapport. [range] : semaine, mois, année… (par défaut le seul jour [date]).
+     * Sur plusieurs jours, chaque ligne porte sa date et le titre « Point journalier » suit la durée.
+     */
+    fun generate(
+        date: LocalDate,
+        txs: List<ReportTx>,
+        options: Options,
+        zone: ZoneId = ZoneId.systemDefault(),
+        range: ReportRange = ReportRange.day(date),
+    ): String {
+        val multiDay = !range.isSingleDay
         val inScope = txs.filter { it.operator in options.operators }
         val summary = summarize(inScope, options)
         val sends = counted(inScope)
@@ -208,7 +217,7 @@ TOTAL : {nb_envois} - {total}
         fun value(tx: ReportTx) = tx.amount + if (options.includeFeesInTotal && tx.kind.isSend) (tx.fee ?: 0L) else 0L
 
         fun line(index: Int, tx: ReportTx, withOperator: Boolean): String {
-            val time = Instant.ofEpochMilli(tx.timestamp).atZone(zone).format(timeFmt)
+            val time = Instant.ofEpochMilli(tx.timestamp).atZone(zone).format(if (multiDay) dayTimeFmt else timeFmt)
             val op = if (withOperator) "${tx.operator.shortLabel} - " else ""
             return "$index. $time - $op${recipientLabel(tx)} - ${Formats.amount(value(tx))}"
         }
@@ -243,7 +252,7 @@ TOTAL : {nb_envois} - {total}
         }
 
         val soldes = if (!options.showBalances) "" else options.operators.mapNotNull { op ->
-            summary.perOperator[op]?.lastBalance?.let { "Solde ${op.balanceLabel} fin de journée : ${Formats.amount(it)}" }
+            summary.perOperator[op]?.lastBalance?.let { "Solde ${op.balanceLabel} fin de ${if (multiDay) "période" else "journée"} : ${Formats.amount(it)}" }
         }.joinToString("\n")
 
         val cabines = sends.filter { it.category == Category.CABINE }
@@ -261,8 +270,8 @@ TOTAL : {nb_envois} - {total}
         }
 
         val values = mutableMapOf(
-            "date" to date.format(dateFmt),
-            "jour" to date.format(longDateFmt),
+            "date" to range.dateText(),
+            "jour" to range.longText(),
             "periode" to options.period.label(),
             "cabines" to rubric(Category.CABINE.reportLabel, cabines, "envoi", "envois"),
             "agents" to rubric(Category.AGENT.reportLabel, agents, "envoi", "envois"),
@@ -299,7 +308,8 @@ TOTAL : {nb_envois} - {total}
             values["${key}_solde"] = s?.lastBalance?.let { Formats.amount(it) } ?: "-"
         }
 
-        var out = Regex("\\{([a-z_]+)\\}").replace(options.template) { m -> values[m.groupValues[1]] ?: m.value }
+        val template = if (multiDay) options.template.replace("Point journalier", range.pointTitle()) else options.template
+        var out = Regex("\\{([a-z_]+)\\}").replace(template) { m -> values[m.groupValues[1]] ?: m.value }
         out = out.lines().joinToString("\n") { it.trimEnd() }
         out = Regex("\n{3,}").replace(out, "\n\n")
         return out.trim()

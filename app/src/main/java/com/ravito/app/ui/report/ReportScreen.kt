@@ -14,6 +14,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material3.FilterChip
+import com.ravito.app.domain.RangeKind
+import com.ravito.app.domain.ReportRange
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -89,10 +93,38 @@ import java.time.ZoneId
 
 class ReportViewModel(private val app: RavitoApp) : ViewModel() {
     private val zone = ZoneId.systemDefault()
-    val date = MutableStateFlow(LocalDate.now())
+    /** Période affichée : un jour par défaut, ou semaine / mois / plusieurs mois / année / dates libres. */
+    val range = MutableStateFlow(ReportRange.day(LocalDate.now()))
+
+    /** Nombre de mois retenu pour « Plusieurs mois ». */
+    val months = MutableStateFlow(6)
+
+    fun setKind(kind: RangeKind) {
+        val cur = range.value
+        // On garde la date de fin affichée comme repère (ex. du jour choisi au mois qui le contient).
+        val anchor = notAfterToday(cur.to)
+        range.value = if (kind == RangeKind.CUSTOM) ReportRange.custom(cur.from, notAfterToday(cur.to))
+        else ReportRange.of(kind, anchor, months.value)
+    }
+
+    fun setMonths(n: Int) {
+        months.value = n.coerceIn(2, ReportRange.MAX_MONTHS)
+        range.value = ReportRange.of(RangeKind.MONTHS, notAfterToday(range.value.to), months.value)
+    }
+
+    /** Jour choisi au calendrier : la période du même type qui le contient. */
+    fun pickDate(d: LocalDate) {
+        val day = notAfterToday(d)
+        val cur = range.value
+        range.value = if (cur.kind == RangeKind.CUSTOM) ReportRange.custom(day, day) else ReportRange.of(cur.kind, day, months.value)
+    }
+
+    fun setCustom(from: LocalDate, to: LocalDate) {
+        range.value = ReportRange.custom(notAfterToday(from), notAfterToday(to))
+    }
 
     data class State(
-        val date: LocalDate,
+        val range: ReportRange,
         val generated: String,
         val draft: String?,
         val summary: ReportGenerator.Summary,
@@ -107,14 +139,17 @@ class ReportViewModel(private val app: RavitoApp) : ViewModel() {
         val text: String get() = draft ?: generated
     }
 
-    val state: StateFlow<State?> = combine(date, app.settings.state) { d, s -> d to s }
-        .flatMapLatest { (d, s) ->
-            val range = s.period.range(d, zone)
+    val state: StateFlow<State?> = combine(range, app.settings.state) { r, s -> r to s }
+        .flatMapLatest { (r, s) ->
+            val bounds = r.bounds(s.period, zone)
+            // Période horaire réduite (ex. 08:00 - 18:00) : on ne garde que ces heures-là, jour par jour.
+            val slices = if (s.period.isFullDay || r.isSingleDay) null else r.millisRanges(s.period, zone)
             combine(
-                app.repository.observeTransactions(range.first, range.last + 1),
-                app.repository.drafts.observe(d.toString()),
-                app.repository.observePendingReviewCount(range.first, range.last + 1),
-            ) { txs, draft, pending ->
+                app.repository.observeTransactions(bounds.first, bounds.last + 1),
+                app.repository.drafts.observe(r.key),
+                app.repository.observePendingReviewCount(bounds.first, bounds.last + 1),
+            ) { all, draft, pending ->
+                val txs = if (slices == null) all else all.filter { t -> slices.any { t.tx.timestamp in it } }
                 val report = runCatching { txs.map { it.toReportTx() } }
                     .onFailure { com.ravito.app.telemetry.Telemetry.error(app, it) }.getOrDefault(emptyList())
                 val options = s.reportOptions()
@@ -123,8 +158,8 @@ class ReportViewModel(private val app: RavitoApp) : ViewModel() {
                     .getOrElse { ReportGenerator.summarize(emptyList(), options) }
                 val names = report.associate { it.recipientNumber to it.recipientName }
                 State(
-                    date = d,
-                    generated = runCatching { ReportGenerator.generate(d, report, options, zone) }
+                    range = r,
+                    generated = runCatching { ReportGenerator.generate(r.from, report, options, zone, r) }
                         .onFailure { com.ravito.app.telemetry.Telemetry.error(app, it) }
                         .getOrElse { "Le rapport n'a pas pu être préparé. Le problème a été signalé, une correction arrive." },
                     draft = draft?.text,
@@ -144,13 +179,16 @@ class ReportViewModel(private val app: RavitoApp) : ViewModel() {
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun saveDraft(text: String) = viewModelScope.launch {
-        app.repository.drafts.upsert(ReportDraftEntity(date.value.toString(), text))
+        app.repository.drafts.upsert(ReportDraftEntity(range.value.key, text))
     }
 
-    fun discardDraft() = viewModelScope.launch { app.repository.drafts.delete(date.value.toString()) }
+    fun discardDraft() = viewModelScope.launch { app.repository.drafts.delete(range.value.key) }
 
     fun classify(phone: String, category: Category?) = viewModelScope.launch { app.repository.setCategory(phone, category) }
 }
+
+/** Pas de rapport dans le futur : une date après aujourd'hui devient aujourd'hui. */
+private fun notAfterToday(d: LocalDate): LocalDate = LocalDate.now().let { today -> if (d.isAfter(today)) today else d }
 
 fun copyToClipboard(ctx: Context, text: String) {
     val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -185,10 +223,13 @@ fun ReportScreen(onOpenReview: () -> Unit) {
     val vm: ReportViewModel = viewModel { ReportViewModel(app) }
     val ctx = LocalContext.current
     val st by vm.state.collectAsStateWithLifecycle()
-    val date by vm.date.collectAsStateWithLifecycle()
+    val range by vm.range.collectAsStateWithLifecycle()
+    val months by vm.months.collectAsStateWithLifecycle()
     var editing by rememberSaveable { mutableStateOf(false) }
     var editText by rememberSaveable { mutableStateOf("") }
     var showDate by remember { mutableStateOf(false) }
+    /** Dates libres : quel bout est en cours de choix (« from » ou « to »). */
+    var pickEnd by remember { mutableStateOf<String?>(null) }
 
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
@@ -198,23 +239,64 @@ fun ReportScreen(onOpenReview: () -> Unit) {
                 }
             }
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            // Choix de la date
+            // Durée du rapport : jour, semaine, mois, plusieurs mois, année, dates libres
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                RangeKind.entries.forEach { k ->
+                    FilterChip(
+                        colors = com.ravito.app.ui.components.ravitoChipColors(),
+                        selected = range.kind == k,
+                        onClick = { editing = false; vm.setKind(k) },
+                        label = { Text(k.chip) },
+                    )
+                }
+            }
+            if (range.kind == RangeKind.MONTHS) {
+                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Nombre de mois", Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                    OutlinedButton(onClick = { editing = false; vm.setMonths(months - 1) }, enabled = months > 2) { Text("−") }
+                    Text("$months mois", Modifier.padding(horizontal = 12.dp), fontWeight = FontWeight.SemiBold)
+                    OutlinedButton(onClick = { editing = false; vm.setMonths(months + 1) }, enabled = months < ReportRange.MAX_MONTHS) { Text("+") }
+                }
+            }
+            if (range.kind == RangeKind.CUSTOM) {
+                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(onClick = { pickEnd = "from" }, modifier = Modifier.weight(1f)) { Text("Du ${Formats.shortDate(range.from)}") }
+                    OutlinedButton(onClick = { pickEnd = "to" }, modifier = Modifier.weight(1f)) { Text("Au ${Formats.shortDate(range.to)}") }
+                }
+            }
+            // Période affichée, avec précédente / suivante
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surface).padding(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = { editing = false; vm.date.value = date.minusDays(1) }) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Jour précédent")
+                IconButton(onClick = { editing = false; vm.range.value = range.previous() }) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Période précédente")
                 }
-                Column(Modifier.weight(1f).clickable { showDate = true }, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(dayLabel(date), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Column(
+                    Modifier.weight(1f).clickable { if (range.kind == RangeKind.CUSTOM) pickEnd = "from" else showDate = true },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        if (range.kind == RangeKind.DAY) dayLabel(range.from) else range.screenLabel(),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
+                    if (!range.isSingleDay) Text(
+                        "${Formats.plural(range.dayCount.toInt(), "jour")} · du ${Formats.shortDate(range.from)} au ${Formats.shortDate(range.to)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     st?.let { if (!it.fullDay) Text("⚠ Période réduite : ${it.periodLabel} seulement", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold) }
                 }
                 IconButton(
-                    onClick = { editing = false; vm.date.value = date.plusDays(1) },
-                    enabled = date.isBefore(LocalDate.now()),
+                    onClick = { editing = false; vm.range.value = range.next() },
+                    enabled = range.to.isBefore(LocalDate.now()),
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Jour suivant")
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Période suivante")
                 }
             }
 
@@ -227,7 +309,7 @@ fun ReportScreen(onOpenReview: () -> Unit) {
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
-                                "${Formats.plural(s.pendingReview, "SMS non reconnu", "SMS non reconnus")} ce jour-là",
+                                "${Formats.plural(s.pendingReview, "SMS non reconnu", "SMS non reconnus")} ${if (s.range.isSingleDay) "ce jour-là" else "sur la période"}",
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text("Ils ne sont pas dans le rapport. Touchez pour vérifier.", style = MaterialTheme.typography.bodySmall)
@@ -259,7 +341,7 @@ fun ReportScreen(onOpenReview: () -> Unit) {
                 }
             }
 
-            if (s.classified.isNotEmpty()) ClassifiedNumbers(s.classified) { phone, c ->
+            if (s.classified.isNotEmpty()) ClassifiedNumbers(s.classified, s.range.isSingleDay) { phone, c ->
                 vm.classify(phone, c)
                 ctx.toast(if (c == null) "Classement retiré : le numéro est à classer" else "Enregistré : ${c.label}")
             }
@@ -351,7 +433,14 @@ fun ReportScreen(onOpenReview: () -> Unit) {
     }
 
     if (showDate) {
-        DatePickDialog(date, onPick = { editing = false; vm.date.value = if (it.isAfter(LocalDate.now())) LocalDate.now() else it }, onDismiss = { showDate = false })
+        DatePickDialog(notAfterToday(range.to), onPick = { editing = false; vm.pickDate(it) }, onDismiss = { showDate = false })
+    }
+    pickEnd?.let { end ->
+        DatePickDialog(
+            if (end == "from") range.from else range.to,
+            onPick = { d -> editing = false; if (end == "from") vm.setCustom(d, range.to) else vm.setCustom(range.from, d) },
+            onDismiss = { pickEnd = null },
+        )
     }
 }
 
@@ -360,7 +449,7 @@ fun ReportScreen(onOpenReview: () -> Unit) {
  * Le classement vaut pour toutes les dates : le rapport se recalcule aussitôt.
  */
 @Composable
-private fun ClassifiedNumbers(list: List<Triple<String, String?, Category>>, onChange: (String, Category?) -> Unit) {
+private fun ClassifiedNumbers(list: List<Triple<String, String?, Category>>, singleDay: Boolean, onChange: (String, Category?) -> Unit) {
     var open by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<String?>(null) }
     InfoCard(Modifier.padding(vertical = 8.dp)) {
@@ -369,7 +458,7 @@ private fun ClassifiedNumbers(list: List<Triple<String, String?, Category>>, onC
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text("${Formats.plural(list.size, "numéro classé", "numéros classés")} ce jour", fontWeight = FontWeight.SemiBold)
+                Text("${Formats.plural(list.size, "numéro classé", "numéros classés")} ${if (singleDay) "ce jour" else "sur la période"}", fontWeight = FontWeight.SemiBold)
                 Text("Une erreur de POS / Agent / Caisse ? Touchez pour corriger.", style = MaterialTheme.typography.bodySmall)
             }
             Text(if (open) "Fermer" else "Voir", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)

@@ -33,4 +33,9 @@ object Formats {
 
     fun plural(count: Int, singular: String, plural: String = singular + "s"): String =
         "$count " + if (count > 1) plural else singular
+
+    private val shortDateFmt = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")
+
+    /** 2026-12-01 -> "01/12/2026" */
+    fun shortDate(date: java.time.LocalDate): String = date.format(shortDateFmt)
 }
