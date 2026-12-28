@@ -4,8 +4,10 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /** Ligne d'historique telle que vue par le rapport (nom et rubrique déjà résolus via le carnet). */
 data class ReportTx(
@@ -110,6 +112,7 @@ TOTAL : {nb_envois} - {total}
         "{cabines}" to "Rubrique des envois aux cabines, avec la liste",
         "{agents}" to "Rubrique des envois aux agents Mobile Money, avec la liste",
         "{uv_recues}" to "Rubrique des UV reçues des agents, avec la liste",
+        "{detail}" to "Rapport sur plusieurs jours : POS, agents et compense jour par jour (mois par mois au-delà de 31 jours). Ajouté à la fin s'il n'est pas dans le modèle",
         "{a_classer}" to "Envois à des numéros pas encore classés (vide s'il n'y en a pas)",
         "{total_cabines} {nb_cabines} {total_agents} {nb_agents} {total_uv} {nb_uv}" to "Totaux et nombres de chaque rubrique",
         "{operateurs}" to "Un bloc par opérateur actif, avec la liste numérotée",
@@ -125,6 +128,11 @@ TOTAL : {nb_envois} - {total}
 
     private val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
     private val dayTimeFmt = DateTimeFormatter.ofPattern("dd/MM HH:mm")
+    private val detailDayFmt = DateTimeFormatter.ofPattern("EEEE dd/MM", Locale.FRENCH)
+    private val detailMonthFmt = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.FRENCH)
+
+    /** Au-delà, le détail se fait par mois plutôt que par jour. */
+    const val MAX_DETAIL_DAYS = 31
 
     data class Options(
         val template: String = DEFAULT_TEMPLATE,
@@ -269,7 +277,41 @@ TOTAL : {nb_envois} - {total}
             }
         }
 
+        /** Jour du rapport auquel appartient une opération (une période 06:00 - 05:59 rattache la nuit à la veille). */
+        val days = generateSequence(range.from) { it.plusDays(1) }.takeWhile { !it.isAfter(range.to) }.toList()
+        val slices = range.millisRanges(options.period, zone)
+        fun dayOf(tx: ReportTx): LocalDate =
+            days.getOrNull(slices.indexOfFirst { tx.timestamp in it })
+                ?: Instant.ofEpochMilli(tx.timestamp).atZone(zone).toLocalDate()
+
+        val detail = if (!multiDay) "" else buildString {
+            val byMonth = range.dayCount > MAX_DETAIL_DAYS
+            fun bucket(tx: ReportTx): Any = if (byMonth) YearMonth.from(dayOf(tx)) else dayOf(tx)
+            val keys: List<Any> = if (byMonth) days.map { YearMonth.from(it) }.distinct() else days
+            val pos = cabines.groupBy(::bucket)
+            val ag = agents.groupBy(::bucket)
+            val comp = rec.groupBy(::bucket)
+            append(if (byMonth) "DÉTAIL PAR MOIS" else "DÉTAIL PAR JOUR")
+            var active = 0
+            keys.forEach { k ->
+                val p = pos[k].orEmpty(); val a = ag[k].orEmpty(); val c = comp[k].orEmpty()
+                if (p.isEmpty() && a.isEmpty() && c.isEmpty()) return@forEach
+                active++
+                val title = when (k) {
+                    is YearMonth -> k.format(detailMonthFmt).replaceFirstChar { it.titlecase(Locale.FRENCH) }
+                    else -> (k as LocalDate).format(detailDayFmt).replaceFirstChar { it.titlecase(Locale.FRENCH) }
+                }
+                val total = p.sumOf(::value) + a.sumOf(::value) + c.sumOf { it.amount }
+                append("\n\n").append(title).append(" : ").append(nb(total))
+                append("\nPOS ").append("%02d".format(distinct(p))).append(" - ").append(nb(p.sumOf(::value)))
+                append(" | Agents ").append("%02d".format(distinct(a))).append(" - ").append(nb(a.sumOf(::value)))
+                append(" | Comp. ").append(distinct(c)).append(" - ").append(nb(c.sumOf { it.amount }))
+            }
+            if (active == 0) append("\n\nAucune activité sur la période")
+        }
+
         val values = mutableMapOf(
+            "detail" to detail,
             "date" to range.dateText(),
             "jour" to range.longText(),
             "periode" to options.period.label(),
@@ -308,7 +350,8 @@ TOTAL : {nb_envois} - {total}
             values["${key}_solde"] = s?.lastBalance?.let { Formats.amount(it) } ?: "-"
         }
 
-        val template = if (multiDay) options.template.replace("Point journalier", range.pointTitle()) else options.template
+        var template = if (multiDay) options.template.replace("Point journalier", range.pointTitle()) else options.template
+        if (multiDay && "{detail}" !in template) template += "\n\n{detail}"
         var out = Regex("\\{([a-z_]+)\\}").replace(template) { m -> values[m.groupValues[1]] ?: m.value }
         out = out.lines().joinToString("\n") { it.trimEnd() }
         out = Regex("\n{3,}").replace(out, "\n\n")
